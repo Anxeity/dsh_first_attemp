@@ -1,0 +1,65 @@
+# Бэкенд консультанта (FastAPI, widget/) — Deployment.
+# LLM_BASE_URL / LLM_MODEL / LLM_API_KEY — в Secret widget-secret
+# (шаблон widget-secret.example.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: widget
+  namespace: medovaya
+  labels:
+    app: widget
+    app.kubernetes.io/part-of: medovaya-sloboda
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: widget
+  template:
+    metadata:
+      labels:
+        app: widget
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: widget
+          image: registry.example.com/medovaya/widget:latest # TODO: свой registry
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8100
+          envFrom:
+            - configMapRef:
+                name: widget-config
+            - secretRef:
+                name: widget-secret # LLM_*; шаблон widget-secret.example.yaml
+          # Readiness ждёт LLM (GET /models) — период дольше, чем у api:
+          # LLM-сервер внешний и может подвисать, без HPA это просто
+          # «нет трафика» на под, а не каскад.
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

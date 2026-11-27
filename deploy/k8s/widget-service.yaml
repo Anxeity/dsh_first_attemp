@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: widget
+  namespace: medovaya
+  labels:
+    app: widget
+    app.kubernetes.io/part-of: medovaya-sloboda
+spec:
+  type: ClusterIP
+  selector:
+    app: widget
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

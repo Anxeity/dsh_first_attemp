@@ -33,15 +33,38 @@ services:
       postgres:
         condition: service_healthy
 
+  widget:
+    # Модуль консультации (виджет): свой бэкенд, свой образ — не связан с api/.
+    build: ./widget
+    environment:
+      ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      # LLM: строка подключения/модель/ключ — из .env в корне (см.
+      # compose.env.example). Пока не заполнено — стек поднимется, виджет
+      # корректно деградирует (503, «позвоните нам» в UI).
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      LLM_MODEL: ${LLM_MODEL:-llama3.1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+    extra_hosts:
+      # Доступ к LLM-серверу на хосте (Docker Desktop: host-gateway).
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${WIDGET_PORT:-8100}:8100"
+
   web:
     build: ./web
     environment:
       # Куда проксировать запросы /api/* (внутри compose-сети).
       API_PROXY_TARGET: http://api:8000
+      # Куда проксировать запросы /widget/* (бэкенд консультанта).
+      WIDGET_PROXY_TARGET: http://widget:8100
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:
       - api
+      - widget
 
 volumes:
   pgdata:
