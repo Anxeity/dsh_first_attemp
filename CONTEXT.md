@@ -2,146 +2,229 @@
 
 > **Назначение файла:** единая точка входа для AI-агента или разработчика,
 > возвращающегося к проекту. Прочитать этот файл ДО начала работы.
-> Дата актуальности: 27.11.2026 (до обновления — перечитать секцию 2 и git log).
+> Дата актуальности: 27.11.2026 (после этапа 2 — бэкенд).
+> Перед работой перечитать секцию 2 и `git log --oneline`.
 
 ## 1. Что это за проект
 
-Одностраничный лендинг **«Медовая слобода»** для продажи мёда с собственной
-пасеки. Русский язык, mobile-first. Продакшн-сборка — статическая (SSG).
+Монорепо **«Медовая слобода»**: одностраничный лендинг для продажи мёда
+с собственной пасеки (русский, mobile-first) + бэкенд приёма заявок.
 
-- **Основное ограничение:** ТОЛЬКО ФРОНТЕНД (зафиксировано в `plan.md` в корне).
-  Нет бэкенда, нет API-роутов. Форма заказа отправляет готовую заявку
-  в WhatsApp/Telegram.
+- **`web/`** — Next.js 16 (SSG, `output: standalone`). Форма заявок
+  отправляет `POST /api/v1/orders` через route handler-прокси.
+- **`api/`** — FastAPI: приём заявок → PostgreSQL (таблица `orders`).
+- **`compose.yaml`** — локальный запуск одним стекком;
+  **`deploy/k8s/`** — манифесты Kubernetes (HPA, ingress).
 - **Remote:** `git@github.com:Anxeity/dsh_first_attemp.git` (ветка `main`).
 
 ## 2. Текущее состояние (27.11.2026)
 
-- [x] Весь план `plan/PLAN.md` выполнен (10/10 шагов)
-- [x] `npm run lint` — чисто; `npm run build` — успешно (SSG: `/`, `/_not-found`, `/icon.svg`, `/robots.txt`)
-- [x] Живой `npm run start` проверен по HTTP (title, JSON-LD, H1, форма, robots.txt)
-- [x] Документация: `plan/PLAN.md` (план), `LOCAL_DEV.md` (локальный запуск), этот файл
-- [x] Закоммичено и запушено: `e80db0d` (HEAD -> main, origin/main)
+- [x] **Этап 1 — лендинг** (10/10 шагов `plan/PLAN.md`): SSG, SEO, а11y
+- [x] **Этап 2 — бэкенд** (план `plan/PLAN-BACKEND.md`):
+  - [x] Монорепо: фронт в `web/`, бэк в `api/` (git mv с сохранением истории)
+  - [x] `POST /api/v1/orders` — валидация pydantic, нормализация телефона
+    (`8…/7…/+7…` → `+7XXXXXXXXXX`), ответ `201 {id, created_at}`
+  - [x] SQLAlchemy 2.0 + Alembic (миграция `0001_create_orders`), PostgreSQL 16
+  - [x] Прокси web → api: **route handler** `web/src/app/api/[...path]/route.ts`
+    (читает `API_PROXY_TARGET` в рантайме; rewrites НЕ используются — они
+    «зашиваются» в билд и не подхватывают переменные контейнера)
+  - [x] `docker compose up --build`: web :3000, api :8000, postgres :5432;
+    **E2E проверен** (201 через web-прокси + запись в `orders` в psql)
+  - [x] Тесты API: **pytest 9/9** (SQLite in-memory + StaticPool)
+  - [x] k8s: `deploy/k8s/` (namespace `medovaya`, web ×2, api + HPA 1–5,
+    ingress `/api`→api; пробы `/health`, `/health/ready`)
+  - [x] Документация: `LOCAL_DEV.md` переписана под compose; этот файл
+- [ ] **Пуш**: коммиты локальные; пуш — владелец (SSH из среды агента не работает, 9.1)
 - [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7)
 
-История: `fe2933b` (README) → `93bfb63` (manual commit) → `30b6f68`
-(feat: landing, 31 файл) → `e80db0d` (Frist prototype. Only Web.).
+История: `fe2933b` (README) → `93bfb63` → `30b6f68` (feat: landing) →
+`e80db0d` (Frist prototype. Only Web.) → `a3d1c2f` (refactor: монорепо web/+api/)
+→ коммиты этапа 2.
 
 ## 3. Стек
 
-| Технология | Версия | Примечание |
+| Технология | Версия | Где |
 |---|---|---|
-| Node.js | ≥ 20 (проверялось 26.13.1) | LTS |
-| Next.js | 16.4.6 | App Router, **Turbopack**, PPR/Partial Prefetching включены |
-| React | 19.3.0 | |
-| Tailwind CSS | 4.3.3 | через `@tailwindcss/turbopack`, токены в `@theme` |
-| TypeScript | 5.x | `@/*` → `src/*` |
-| ESLint | 9 | `next/core-web-vitals` + `next/typescript` |
-| Шрифты | Manrope + Unbounded | `next/font/google`, поднаборы latin+cyrillic, скачиваются при сборке (нужна сеть) |
+| Node.js | ≥ 20 (проверялось 26.13.1) | web |
+| Next.js | 16.4.6 (Turbopack, PPR, `output: standalone`) | web |
+| React | 19.3.0 | web |
+| Tailwind CSS | 4.3.3 | web (токены `@theme` в globals.css) |
+| Python | 3.12.10 (winget, в `.venv`) | api |
+| FastAPI / uvicorn | 0.116.1 / 0.35.0 | api |
+| SQLAlchemy / Alembic | 2.0.41 / 1.15.2 | api |
+| psycopg | 3.2.9 (binary) | api |
+| pydantic-settings | 2.10.1 | api (ENV, DATABASE_URL, CORS_ORIGINS) |
+| pytest / httpx | 8.4.1 / 0.28.1 | api (тесты, `requirements-dev.txt`) |
+| PostgreSQL | 16-alpine (compose, volume `pgdata`) | compose |
+| Docker Desktop | 24.0.2 | окружение |
 
-**Никаких других библиотек нет.** Не добавлять зависимости без явной нужды.
+Версии Python-зависимостей **зафиксированы** в `api/requirements.txt`
+(по требованию плана). Новые зависимости — только с согласованием.
 
 ## 4. Структура и роли файлов
 
 ```
-plan/PLAN.md         — детальный план проекта (секции, шаги, DoD) — ИСТОЧНИК ТРЕБОВАНИЙ
-LOCAL_DEV.md         — инструкция по локальному запуску и кастомизации
-CONTEXT.md           — ЭТОТ ФАЙЛ
-plan.md              — однострочное ограничение владельца: «Только фронт» (НЕ ТРОГАТЬ)
-README.md            — краткое описание (владельца)
-src/
+compose.yaml           — стек: web + api + postgres (healthcheck, depends_on)
+compose.env.example    — шаблон .env (WEB_PORT/API_PORT/PG_PORT, пароли)
+plan/PLAN.md           — план этапа 1 (лендинг) — ИСТОЧНИК ТРЕБОВАНИЙ
+plan/PLAN-BACKEND.md   — план этапа 2 (бэкенд) — ИСТОЧНИК ТРЕБОВАНИЙ
+plan.md                — файл владельца «Только фронт» — НЕ ТРОГАТЬ
+LOCAL_DEV.md           — инструкция запуска (compose + локально), архитектура
+CONTEXT.md             — ЭТОТ ФАЙЛ
+README.md              — краткое описание
+.gitattributes         — *.sh/Dockerfile → LF (CRLF ломает docker-entrypoint)
+web/
+  src/
+    app/
+      api/[...path]/route.ts — прокси /api/* → API_PROXY_TARGET (GET/POST/PUT/DELETE)
+      layout.tsx             — metadata (title/OG/Twitter), шрифты, skip-link
+      page.tsx               — секции + JSON-LD (Farm, Product, FAQPage)
+      globals.css            — дизайн-токены «мёд» (@theme), hex-паттерн, анимации
+      icon.svg, robots.ts    — favicon, robots.txt
+    components/              — секции (Header…Footer), icons, illustrations, year.tsx
+    lib/
+      site.ts                — ВСЕ контакты — ЕДИНАЯ ТОЧКА ИЗМЕНЕНИЯ
+      content.ts             — ВСЕ контентные данные (мёд, цены, отзывы, FAQ)
+      api.ts                 — клиент: submitOrder() → POST /api/v1/orders
+  next.config.ts             — output: standalone; БЕЗ rewrites (см. правило 6.7)
+  Dockerfile                 — 3 стадии: deps → build → runner (standalone, nextjs:1001)
+api/
   app/
-    layout.tsx       — metadata (title/OG/Twitter), шрифты, skip-link. Домен-плейсхолдер metadataBase
-    page.tsx         — сборка страницы + JSON-LD (Farm, Product, FAQPage)
-    globals.css      — дизайн-токены «мёд» (@theme), hex-паттерн, анимации, prefers-reduced-motion
-    icon.svg         — favicon
-    robots.ts        — robots.txt
-  components/
-    header.tsx       — sticky-шапка, бургер (client)
-    hero.tsx         — hero + SVG-иллюстрация
-    about.tsx        — о ферме
-    products.tsx     — карточки сортов (данные из lib/content.ts)
-    benefits.tsx, process.tsx, testimonials.tsx
-    faq.tsx          — аккордеон (client)
-    order-form.tsx   — валидация + WhatsApp/Telegram (client)
-    footer.tsx       — футер (клиентский компонент Year — см. правило 6.8)
-    icons.tsx        — SVG-иконки, LogoMark
-    illustrations.tsx — SVG-иллюстрации (заменить реальными фото при запуске)
-    year.tsx         — клиентский год для копирайта
-  lib/
-    site.ts          — ВСЕ контакты/названия — ЕДИНАЯ ТОЧКА ИЗМЕНЕНИЯ
-    content.ts       — ВСЕ контентные данные: мёд, цены, отзывы, FAQ, преимущества, шаги
+    main.py                  — create_app(repository) — DI, app.state.repository
+    api/v1/orders.py         — POST /api/v1/orders (201/422)
+    models/order.py          — ORM: orders (UUID PK, created_at server_default now())
+    schemas/order.py         — OrderCreate/OrderRead + normalize_phone()
+    storage/base.py          — OrderRepository (Protocol) — контракт для тестов
+    storage/sqlalchemy.py    — SqlAlchemyOrderRepository (create/ping)
+    health.py                — /health (liveness), /health/ready (readiness)
+    config.py                — Settings: ENV, DATABASE_URL, CORS_ORIGINS, LOG_LEVEL
+  alembic/ + alembic.ini     — миграции; 0001_create_orders; URL из DATABASE_URL
+  tests/                     — conftest (SQLite in-memory, StaticPool), test_orders.py
+  Dockerfile                 — python:3.12-slim, non-root (1000), entrypoint
+  docker-entrypoint.sh       — alembic upgrade head → uvicorn (LF-only!)
+deploy/k8s/                  — namespace, web-deployment/service,
+                               api-deployment/service, api-hpa (1–5, CPU 70%),
+                               api-configmap, api-secret.example, ingress
 ```
 
 ## 5. Как работать (быстрый старт)
 
-```powershell
-npm install        # установка
-npm run dev        # dev-сервер → http://localhost:3000
-npm run build      # продакшен-сборка
-npm run start      # запуск сборки
-npm run lint       # линтер
+```bash
+# основной способ — всё в Docker:
+docker compose up --build        # web :3000, api :8000 (docs), postgres :5432
+docker compose down              # остановить (данные БД сохраняются)
+
+# фронт (локально, без Docker):
+cd web
+npm install && npm run dev       # hot reload → http://localhost:3000
+npm run lint && npm run build    # проверки
+
+# бэк (локально, без Docker):
+cd api
+python -m venv .venv && .venv\Scripts\activate    # Windows (Linux: source .venv/bin/activate)
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload    # → http://localhost:8000
+pytest                           # 9 тестов, без инфраструктуры
 ```
 
-Подробности — в `LOCAL_DEV.md`.
+E2E-проверка (задача плана): `curl -X POST http://localhost:3000/api/v1/orders
+-H 'Content-Type: application/json' -d '{"name":"Тест","phone":"+7 900 123-45-67","honey":"Липовый"}'`
+→ `201 {id, created_at}`; запись видна в psql:
+`docker compose exec postgres psql -U medovaya -d medovaya -c 'SELECT * FROM orders;'`.
+
+Подробности — `LOCAL_DEV.md`.
 
 ## 6. Правила проекта (соблюдать в каждой сессии)
 
-1. **Только фронтенд.** Не создавать API-роуты и бэкенд (требование владельца, `plan.md`).
-2. **Контакты** меняются только в `src/lib/site.ts`. **Контент** (цены, отзывы, FAQ) — только в `src/lib/content.ts`.
-   Не хардкодить данные в компонентах.
-3. **Цвета/типографика** — только через токены `@theme` в `src/app/globals.css`
-   (honey-*, bark-*, cream). Не вводить новые цвета без расширения токенов.
-4. **Доступность не ухудшать:** семантика, один H1, aria-атрибуты интерактива,
-   `focus-visible`, `prefers-reduced-motion` уже в base-стилях.
-5. **Mobile-first:** стили сначала без префиксов, затем `sm:/md:/lg:` (360px → 1440px).
-6. **SEO-слой** (metadata, JSON-LD, robots) — сохранять и синхронизировать
-   с изменениями контента (JSON-LD в `page.tsx` частично генерируется из `content.ts`).
-7. **Коммиты:** conventional style (`feat:`, `fix:`, `docs:`, `chore:`),
-   осмысленные сообщения. Пуш из этой среды НЕ работает (см. 9.1) —
+1. **Монорепо:** фронт только в `web/`, бэк только в `api/`, манифесты только
+   в `deploy/`. Не смешивать слои и не поднимать файлы на корень без решения.
+2. **Фронт:** контакты — только `web/src/lib/site.ts`; контент — только
+   `web/src/lib/content.ts`; не хардкодить данные в компонентах.
+   Цвета — только токены `@theme` (`honey-*`, `bark-*`, `cream`).
+3. **Доступность/SEO/мобайл** (наследие этапа 1): семантика, один H1,
+   aria-атрибуты интерактива, `focus-visible`, `prefers-reduced-motion`,
+   mobile-first (360px → 1440px). JSON-LD в `page.tsx` синхронизировать
+   с контентом.
+4. **API:** эндпоинты — только в `/api/v1/*` (версионирование). Логика
+   хранилища — за контрактом `OrderRepository` (`app/storage/base.py`);
+   API-слой работает через DI (`get_repository`). Не создавать запросов к БД
+   мимо репозитория.
+5. **Валидация/нормализация** — в `app/schemas/order.py` (pydantic),
+   не в роутерах. Нормализация телефона — `normalize_phone()`.
+6. **Миграции:** каждое изменение схемы — новый Alembic-ревиз
+   (`alembic revision --autogenerate -m "…"`, прогнать руками до коммита).
+   В Docker `alembic upgrade head` идёт в entrypoint; в Kubernetes — один
+   раз вручную ДО скейла (HPA) — иначе конкуренция за `schema_migrations`.
+7. **Прокси web → api:** НЕ вводить `rewrites` в `next.config.ts` —
+   они «зашиваются» в `.next/routes-manifest.json` на этапе `next build`
+   и не подхватывают `API_PROXY_TARGET` рантайма (ошибка 500 в Docker).
+   Единая точка проксирования — `web/src/app/api/[...path]/route.ts`.
+8. **Next.js 16 (PPR):** `new Date()` и прочие нестабильные значения
+   запрещены в серверных компонентах SSG; каноничный приём —
+   `useSyncExternalStore` (пример: `web/src/components/year.tsx`).
+   `output: standalone` в `web/next.config.ts` — НУЖЕН для Docker/k8s, не вычищать.
+9. **Коммиты:** conventional style (`feat:`, `fix:`, `docs:`, `chore:`,
+   `refactor:`), осмысленные сообщения. Пуш из этой среды НЕ работает (9.1) —
    коммитить локально, пуш — владельцу.
-8. **Ограничения Next.js 16 (PPR):**
-   - запрещено `new Date()` (и прочие «нестабильные» значения) в серверных
-     компонентах при статической генерации — паттерн: клиентский компонент
-     (пример: `src/components/year.tsx`);
-   - не включать `output: 'export'` без задачи (текущая сборка — `next start`).
-9. **Проверять результат:** после правок — `npm run lint` + `npm run build`;
-   при изменении страницы — `npm run start` и проверка по HTTP.
+10. **Проверять результат:** web — `npm run lint` + `npm run build`;
+    api — `pytest`; после интеграционных изменений — `docker compose up -d --build`
+    + E2E curl + psql.
 
 ## 7. Чек-лист перед релизом (плейсхолдеры)
 
-- [ ] `src/lib/site.ts`: название, телефон `+7 (900) 000-00-00`,
-      WhatsApp `79000000000`, Telegram `@medovaya_sloboda`, e-mail, адрес, часы
-- [ ] `src/app/layout.tsx`: `metadataBase` = `https://medovaya-sloboda.example` → реальный домен
-- [ ] `src/app/page.tsx`: URL в JSON-LD (`@id`, address)
-- [ ] `src/lib/content.ts`: цены 4 сортов (420–1050 ₽ — выдуманы), отзывы — примеры
-- [ ] `src/components/illustrations.tsx`: SVG → реальные фото (public/ + next/image)
-- [ ] `LOCAL_DEV.md` и `plan/PLAN.md` §8 — дублирующие чек-листы
+- [ ] `web/src/lib/site.ts`: телефон `+7 (900) 000-00-00`, WhatsApp, Telegram,
+      e-mail, адрес, часы
+- [ ] `web/src/app/layout.tsx`: `metadataBase` → реальный домен
+- [ ] `web/src/app/page.tsx`: URL в JSON-LD (`@id`, address)
+- [ ] `web/src/lib/content.ts`: цены 4 сортов (420–1050 ₽ — выдуманы), отзывы
+- [ ] `web/src/components/illustrations.tsx`: SVG → реальные фото
+- [ ] `compose.env.example` → `.env`: пароль БД для прода (не дефолтный!)
+- [ ] `deploy/k8s/`: образы `registry.example.com/medovaya/*` → реальный
+      registry; домен `shop.example.com` в ingress; `api-secret` (DATABASE_URL)
+      создать отдельно; `CORS_ORIGINS` → реальный домен (configmap)
 
 ## 8. Ключевые решения (почему так)
 
-- **Next.js вместо чистого HTML** — решение владельца; SSG даёт скорость статики +
-  лёгкий путь к API-роутам в будущем.
-- **Форма → WhatsApp/Telegram**, а не сервер — следствие «только фронт».
-  Заявка формируется на клиенте (`order-form.tsx`, `buildMessage()`),
-  пользователь сам нажимает кнопку мессенджера.
-- **SVG вместо фото** — ноль сетевых запросов; при наличии реальных фото
-  замена описана в LOCAL_DEV.md.
-- **Без настроек сверх create-next-app** — `next.config.ts` по умолчанию.
+- **Монорепо web/ + api/** — решение владельца (этап 2): один репозиторий,
+  отдельные каталоги; перенос через `git mv` с сохранением истории.
+- **Прокси через route handler, а не rewrites** — реwrites статичны
+  (build time), route handler читает `API_PROXY_TARGET` на каждый запрос —
+  один и тот же образ работает в dev/compose/k8s.
+- **Один origin для браузера** (web проксирует /api) — нет CORS в браузере,
+  единая точка входа; в k8s это закрывает ingress-правило `/api` → api.
+- **DI через create_app(repository)** — приложение не знает конкретную БД;
+  тесты — SQLite in-memory (+StaticPool) без инфраструктуры.
+- **`output: standalone`** — компактный артефакт Node-сервера для
+  Docker/k8s (standalone + static + public).
+- **Postgres в compose: volume `pgdata`** — данные переживают `down`
+  (без `-v`). В k8s PostgreSQL внешний (managed или отдельный релиз) —
+  в `api-secret`.
+- **Аутентификации/лимитов пока нет** — заявка публична (этап 1 бэкенда).
+  Следующие шаги: rate-limit/CAPTCHA, метрики и алерты.
+- **Закреплённые версии Python** — воспроизводимость (требование плана).
 
 ## 9. Известные проблемы
 
-1. **SSH-пуш из среды агента падает:** `git@github.com: Permission denied (publickey)`.
-   Ключ `~/.ssh/id_rsa.pub` (SHA256:`p3Cj+I7Kva9O73ZemWLO0Iyj5Jyf1lj2V8K7gtw4eC4`)
+1. **SSH-пуш из среды агента падает:** `git@github.com: Permission denied
+   (publickey)`. Ключ `~/.ssh/id_rsa.pub` (SHA256:`p3Cj+I7Kva9O73ZemWLO0Iyj5Jyf1lj2V8K7gtw4eC4`)
    GitHub не принимает; владелец пушит из своей среды успешно.
-   **Действие агента:** коммитить локально, не ретраить пуш по кругу, сообщать владельцу.
-2. **Google Fonts при сборке** требует сети до fonts.gstatic.com;
-   при её отсутствии — замена на системный стек в `layout.tsx`/`globals.css`.
-3. `plan.md` и `README.md` в корне — файлы владельца; не редактировать
-   без прямого запроса.
+   **Действие агента:** коммитить локально, не ретраить пуш, сообщать владельцу.
+2. **Google Fonts при сборке** требует сети до fonts.gstatic.com.
+3. **Windows + bash-скрипты:** редакторы/PowerShell пишут CRLF; CRLF в
+   shebang ломает `docker-entrypoint.sh` (`/bin/sh\r: no such file`).
+   Защита: `.gitattributes` (LF для *.sh/Dockerfile) + `Format-Hex` после
+   ручных правок.
+4. **kubectl без кластера** в этой среде — манифесты `deploy/k8s/` валидированы
+   синтаксически (YAML), но НЕ кластером.
+5. **PowerShell + curl/JSON:** экранирование кавычек ломает JSON —
+   гонять тело запроса из файла (`--data @file.json`).
+6. `plan.md` — файл владельца (НЕ редактировать). `README.md`/`LOCAL_DEV.md`/
+   `CONTEXT.md`/`plan/PLAN*.md` — ведёт агент по поручению.
 
 ## 10. Ссылки
 
-- План и требования: `plan/PLAN.md`
-- Локальный запуск и кастомизация: `LOCAL_DEV.md`
+- План этапа 1: `plan/PLAN.md`; план этапа 2: `plan/PLAN-BACKEND.md`
+- Локальный запуск и архитектура: `LOCAL_DEV.md`
 - Документация Next.js 16: https://nextjs.org/docs (обращать внимание на PPR)
+- Документация FastAPI: https://fastapi.tiangolo.com
 
