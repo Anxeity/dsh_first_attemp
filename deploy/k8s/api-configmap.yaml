@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: medovaya
+  labels:
+    app: api
+    app.kubernetes.io/part-of: medovaya-sloboda
+data:
+  ENV: production
+  LOG_LEVEL: INFO
+  # Через запятую: https://shop.example.com и т.д.
+  # (обычно фронт ходит на API через ingress — один origin;
+  # при прямом кросс-оригинном доступе перечислите домены)
+  CORS_ORIGINS: https://shop.example.com

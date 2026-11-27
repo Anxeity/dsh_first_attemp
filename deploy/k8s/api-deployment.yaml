@@ -1,0 +1,70 @@
+# API (FastAPI) — Deployment.
+# Прочитать deploy/k8s/README-заметку: image вставить свой registry.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: medovaya
+  labels:
+    app: api
+    app.kubernetes.io/part-of: medovaya-sloboda
+spec:
+  replicas: 1 # реальные реплики даёт HPA (api-hpa.yaml)
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: api
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: api
+          image: registry.example.com/medovaya/api:latest # TODO: свой registry
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: api-config
+            - secretRef:
+                name: api-secret # DATABASE_URL; шаблон в api-secret.example.yaml
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

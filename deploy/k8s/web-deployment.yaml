@@ -1,0 +1,58 @@
+# Фронтенд (Next.js, output: standalone) — SSG-статика, 1–2 реплики.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: medovaya
+  labels:
+    app: web
+    app.kubernetes.io/part-of: medovaya-sloboda
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: registry.example.com/medovaya/web:latest # TODO: свой registry
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            # В кластере /api/* закрывает ingress; переменная нужна,
+            # если web ходит на API напрямую (например, в dev-кластере).
+            - name: API_PROXY_TARGET
+              value: http://api:8000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

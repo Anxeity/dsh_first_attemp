@@ -1,0 +1,30 @@
+# Единая точка входа: /api/* → api (масштабируется HPA), остальное → web.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: medovaya
+  namespace: medovaya
+  labels:
+    app.kubernetes.io/part-of: medovaya-sloboda
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "1m" # заявки — маленький JSON
+spec:
+  ingressClassName: nginx # TODO: класс вашего ингресс-контроллера
+  rules:
+    - host: shop.example.com # TODO: реальный домен
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
