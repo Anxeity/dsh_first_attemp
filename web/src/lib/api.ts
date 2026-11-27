@@ -1,7 +1,7 @@
 /**
  * Клиент API для приёма заявок (бэкенд: FastAPI, api/).
- * Запросы уходят на относительный путь /api/* — их проксирует Next.js
- * (rewrites в next.config.ts) в dev, docker compose и за ингрессом.
+ * Запросы уходят на относительный путь /api/* — их проксирует route handler
+ * (src/app/api/[...path]/route.ts) в dev, docker compose и за ингрессом.
  */
 
 export interface OrderPayload {
@@ -35,4 +35,56 @@ export async function submitOrder(payload: OrderPayload): Promise<OrderResponse>
     );
   }
   return (await response.json()) as OrderResponse;
+}
+
+/* ------------------------------------------------------------------ */
+/* Виджет консультации (бэкенд: FastAPI, отдельный модуль widget/)    */
+/* Запросы уходят на /widget/api/* — их проксирует route handler     */
+/* src/app/widget/[...path]/route.ts на WIDGET_PROXY_TARGET.          */
+/* ------------------------------------------------------------------ */
+
+export interface ChatHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatSource {
+  title: string;
+  excerpt: string;
+  score: number;
+}
+
+export interface ChatReply {
+  reply: string;
+  sources: ChatSource[];
+  model: string;
+}
+
+/** Сколько последних сообщений шлём бэкенду как контекст диалога. */
+const CHAT_HISTORY_WINDOW = 6;
+
+export async function sendChatMessage(
+  message: string,
+  history: ChatHistoryMessage[] = [],
+): Promise<ChatReply> {
+  const trimmedHistory = history.slice(-CHAT_HISTORY_WINDOW);
+  const response = await fetch("/widget/api/v1/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message, history: trimmedHistory }),
+  });
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const data = (await response.json()) as { detail?: string };
+      detail = data.detail ?? "";
+    } catch {
+      // тело не JSON (например, срез прокси) — используем заготовку ниже
+    }
+    throw new ApiError(
+      detail ||
+        `Консультант не ответил (HTTP ${response.status}). Попробуйте ещё раз.`,
+    );
+  }
+  return (await response.json()) as ChatReply;
 }

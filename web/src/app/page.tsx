@@ -1,4 +1,5 @@
 import About from "@/components/about";
+import ChatWidget from "@/components/chat-widget";
 import Benefits from "@/components/benefits";
 import Faq from "@/components/faq";
 import Footer from "@/components/footer";
@@ -71,6 +72,7 @@ export default function Home() {
         <OrderForm />
       </main>
       <Footer />
+      <ChatWidget />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
