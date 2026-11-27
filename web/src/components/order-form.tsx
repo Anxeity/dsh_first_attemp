@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { submitOrder, type OrderResponse } from "@/lib/api";
 import { honeys } from "@/lib/content";
-import { site } from "@/lib/site";
 
 type Errors = { name?: string; phone?: string };
 
@@ -14,7 +14,9 @@ export default function OrderForm() {
   const [honey, setHoney] = useState(honeys[0].name);
   const [comment, setComment] = useState("");
   const [errors, setErrors] = useState<Errors>({});
-  const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [result, setResult] = useState<OrderResponse | null>(null);
 
   function validate(): boolean {
     const next: Errors = {};
@@ -29,29 +31,39 @@ export default function OrderForm() {
     return Object.keys(next).length === 0;
   }
 
-  function buildMessage(): string {
-    const lines = [
-      "Здравствуйте! Хочу заказать мёд.",
-      `Имя: ${name.trim()}`,
-      `Телефон: ${phone.trim()}`,
-      `Сорт: ${honey}`,
-    ];
-    if (comment.trim()) {
-      lines.push(`Комментарий: ${comment.trim()}`);
-    }
-    return lines.join("\n");
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!validate()) {
       return;
     }
-    setSent(true);
+    setSending(true);
+    setServerError(null);
+    try {
+      const response = await submitOrder({
+        name: name.trim(),
+        phone: phone.trim(),
+        honey,
+        comment: comment.trim() || undefined,
+      });
+      setResult(response);
+    } catch (error) {
+      setServerError(
+        error instanceof Error ? error.message : "Неизвестная ошибка. Попробуйте ещё раз.",
+      );
+    } finally {
+      setSending(false);
+    }
   }
 
-  const whatsappLink = `https://wa.me/${site.whatsapp}?text=${encodeURIComponent(buildMessage())}`;
-  const telegramLink = `https://t.me/${site.telegram}`;
+  function resetForm() {
+    setName("");
+    setPhone("");
+    setHoney(honeys[0].name);
+    setComment("");
+    setErrors({});
+    setServerError(null);
+    setResult(null);
+  }
 
   return (
     <section
@@ -70,40 +82,22 @@ export default function OrderForm() {
           Оставьте заявку — назовём наличие, стоимость и сроки доставки.
         </p>
 
-        {sent ? (
+        {result ? (
           <div
             role="status"
             className="mt-8 rounded-2xl border border-honey-400/60 bg-white p-8 text-center shadow-card"
           >
-            <h3 className="font-display text-xl font-semibold">Заявка готова</h3>
+            <h3 className="font-display text-xl font-semibold">Заявка принята</h3>
             <p className="mt-3 leading-relaxed text-bark-700">
-              Отправьте её нам в удобный мессенджер — мы подтвердим наличие и
-              рассчитаем доставку в течение часа.
+              Номер заявки:{" "}
+              <span className="break-all font-semibold text-bark-900">{result.id}</span>
             </p>
-            <div className="mt-6 flex flex-wrap justify-center gap-4">
-              <a
-                href={whatsappLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-primary"
-              >
-                Отправить в WhatsApp
-              </a>
-              <a
-                href={telegramLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-ghost"
-              >
-                Написать в Telegram
-              </a>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSent(false)}
-              className="mt-6 text-sm font-medium text-bark-700 underline underline-offset-4 transition-colors hover:text-bark-900"
-            >
-              ← Изменить заявку
+            <p className="mt-3 leading-relaxed text-bark-700">
+              Мы свяжемся с вами в течение часа в рабочее время, чтобы подтвердить
+              наличие и рассчитать доставку.
+            </p>
+            <button type="button" onClick={resetForm} className="btn-ghost mt-6">
+              Оформить ещё одну заявку
             </button>
           </div>
         ) : (
@@ -204,12 +198,25 @@ export default function OrderForm() {
               />
             </div>
 
-            <button type="submit" className="btn-primary mt-6 w-full">
-              Отправить заявку
+            {serverError && (
+              <p
+                role="alert"
+                className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+              >
+                {serverError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={sending}
+              className="btn-primary mt-6 w-full disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {sending ? "Отправляем..." : "Отправить заявку"}
             </button>
             <p className="mt-4 text-xs leading-relaxed text-bark-600">
               Нажимая кнопку, вы соглашаетесь с обработкой персональных данных.
-              Заявка уходит нам в WhatsApp или Telegram — без рассылок и спама.
+              Заявка хранится у нас в безопасности — без рассылок и спама.
             </p>
           </form>
         )}

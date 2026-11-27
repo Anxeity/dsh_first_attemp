@@ -1,0 +1,5 @@
+# Единые окончания строк: скрипты — только LF (Docker/Linux).
+# Windows-редакторы не должны «чинить» их в CRLF.
+*.sh text eol=lf
+Dockerfile text eol=lf
+docker-entrypoint.sh text eol=lf
