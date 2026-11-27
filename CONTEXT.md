@@ -2,7 +2,7 @@
 
 > **Назначение файла:** единая точка входа для AI-агента или разработчика,
 > возвращающегося к проекту. Прочитать этот файл ДО начала работы.
-> Дата актуальности: 27.11.2026 (после этапа 2 — бэкенд).
+> Дата актуальности: 27.11.2026 (после этапа 3 — модуль консультации).
 > Перед работой перечитать секцию 2 и `git log --oneline`.
 
 ## 1. Что это за проект
@@ -11,10 +11,14 @@
 с собственной пасеки (русский, mobile-first) + бэкенд приёма заявок.
 
 - **`web/`** — Next.js 16 (SSG, `output: standalone`). Форма заявок
-  отправляет `POST /api/v1/orders` через route handler-прокси.
+  отправляет `POST /api/v1/orders`, виджет консультации —
+  `POST /widget/api/v1/chat` — через route handler-прокси.
 - **`api/`** — FastAPI: приём заявок → PostgreSQL (таблица `orders`).
-- **`compose.yaml`** — локальный запуск одним стекком;
-  **`deploy/k8s/`** — манифесты Kubernetes (HPA, ingress).
+- **`widget/`** — модуль консультации (отдельный бэкенд, без БД): FastAPI,
+  собственный RAG (`knowledge/*.md`) + локальная LLM через
+  OpenAI-совместимый протокол (`LLM_BASE_URL` в `.env`), OpenAPI/Swagger.
+- **`compose.yaml`** — локальный запуск одним стекком (web+api+widget+pg);
+  **`deploy/k8s/`** — манифесты Kubernetes (HPA, ingress `/api`, `/widget`).
 - **Remote:** `git@github.com:Anxeity/dsh_first_attemp.git` (ветка `main`).
 
 ## 2. Текущее состояние (27.11.2026)
@@ -34,12 +38,38 @@
   - [x] k8s: `deploy/k8s/` (namespace `medovaya`, web ×2, api + HPA 1–5,
     ingress `/api`→api; пробы `/health`, `/health/ready`)
   - [x] Документация: `LOCAL_DEV.md` переписана под compose; этот файл
+- [x] **Этап 3 — модуль консультации** (план `plan/PLAN-WIDGET.md`):
+  - [x] Отдельный бэкенд `widget/` (свой образ, порт 8100, без БД, DI
+    `create_app(settings, llm, kb)`), `POST /api/v1/chat` →
+    `200 {reply, sources, model}` / 422 / 502 / 503
+  - [x] Свой RAG: `knowledge/*.md` (4 документа) → чанки → векторы →
+    косинусный поиск; `LlmEmbedder` (OpenAI-совместимый `/embeddings`) +
+    `NgramHashEmbedder` — локальный fallback, если сервер без эмбеддингов
+  - [x] LLM — OpenAI-совместимый `{LLM_BASE_URL}/chat/completions` на
+    `httpx` (без SDK); **строка подключения — в конфиге**: `LLM_BASE_URL`/
+    `LLM_MODEL`/`LLM_API_KEY` — только через `.env` → compose (`.env` в git
+    не попадает; `compose.env.example` — шаблон с пустыми значениями)
+  - [x] OpenAPI 3.1 + Swagger (`/docs`) — тесты контрактны
+  - [x] Тесты: **pytest 30/30** (MockTransport LLM/эмбеддингов, без сети)
+  - [x] Виджет-UI в `web/`: `chat-widget.tsx` (плавающая кнопка, чат,
+    typing, а11y), `sendChatMessage()` в `lib/api.ts`, прокси
+    `/widget/[...path]` → `WIDGET_PROXY_TARGET` (правило 6.7 — route handler)
+  - [x] compose: сервис `widget` (host-gateway для `host.docker.internal`);
+    web: `WIDGET_PROXY_TARGET=http://widget:8100`
+  - [x] k8s: `widget-deployment/service/configmap/secret.example`,
+    ingress `/widget` → widget
+  - [ ] **E2E через docker**: заблокирован сетью среды (PyPI недоступен в
+    момент записи — build `widget` не завершился; доки/тесты/код готовы).
+    Восстановление: `docker compose up -d --build` (сеть вернулась) +
+    заполнить `LLM_*` в `.env` → E2E: `curl -X POST
+    http://localhost:3000/widget/api/v1/chat -H 'Content-Type: application/json'
+    -d '{"message":"Сколько стоит липовый мёд?"}'`
 - [ ] **Пуш**: коммиты локальные; пуш — владелец (SSH из среды агента не работает, 9.1).
-  Локальный `main` на 4 коммита впереди `origin/main` (e13c0a1…3bb830b).
-- [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7)
-- Стек в момент записи (после E2E-проверки): **остановлен** (`docker compose down`);
-  данные БД сохранены в volume `medovaya-sloboda_pgdata`.
-  Восстановление: `docker compose up -d` (web :3000, api :8000, postgres :5432).
+- [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7) +
+  заполнить `LLM_*` в `.env` (раздел «Первый запуск виджета» в `LOCAL_DEV.md`)
+- Стек в момент записи: **остановлен** (web/api/postgres из этапа 2;
+  `widget` не собран — сеть). Данные БД в volume `medovaya-sloboda_pgdata`.
+  Восстановление: `docker compose up -d --build`.
 
 История коммитов: `fe2933b` (init) → `93bfb63` (manual) → `30b6f68` (feat: landing) →
 `e80db0d` (Frist prototype. Only Web.) → `63ccb6e` (docs: CONTEXT.md) →
@@ -58,21 +88,24 @@
 | FastAPI / uvicorn | 0.116.1 / 0.35.0 | api |
 | SQLAlchemy / Alembic | 2.0.41 / 1.15.2 | api |
 | psycopg | 3.2.9 (binary) | api |
-| pydantic-settings | 2.10.1 | api (ENV, DATABASE_URL, CORS_ORIGINS) |
-| pytest / httpx | 8.4.1 / 0.28.1 | api (тесты, `requirements-dev.txt`) |
+| pydantic-settings | 2.10.1 | api, widget (ENV, DATABASE_URL / LLM_*, CORS_ORIGINS) |
+| pytest / httpx | 8.4.1 / 0.28.1 | api, widget (тесты, `requirements-dev.txt`) |
+| FastAPI / uvicorn (widget) | 0.116.1 / 0.35.0 | widget (пины = api, `widget/requirements.txt`) |
 | PostgreSQL | 16-alpine (compose, volume `pgdata`) | compose |
 | Docker Desktop | 24.0.2 | окружение |
 
-Версии Python-зависимостей **зафиксированы** в `api/requirements.txt`
-(по требованию плана). Новые зависимости — только с согласованием.
+Версии Python-зависимостей **зафиксированы** в `api/requirements.txt` и
+`widget/requirements.txt` (по требованию плана). Новые зависимости —
+только с согласованием.
 
 ## 4. Структура и роли файлов
 
 ```
-compose.yaml           — стек: web + api + postgres (healthcheck, depends_on)
-compose.env.example    — шаблон .env (WEB_PORT/API_PORT/PG_PORT, пароли)
+compose.yaml           — стек: web + api + widget + postgres (healthcheck, depends_on)
+compose.env.example    — шаблон .env (порты, пароли, LLM_* — пусто, заполнить в .env)
 plan/PLAN.md           — план этапа 1 (лендинг) — ИСТОЧНИК ТРЕБОВАНИЙ
 plan/PLAN-BACKEND.md   — план этапа 2 (бэкенд) — ИСТОЧНИК ТРЕБОВАНИЙ
+plan/PLAN-WIDGET.md    — план этапа 3 (модуль консультации) — ИСТОЧНИК ТРЕБОВАНИЙ
 plan.md                — файл владельца «Только фронт» — НЕ ТРОГАТЬ
 LOCAL_DEV.md           — инструкция запуска (compose + локально), архитектура
 CONTEXT.md             — ЭТОТ ФАЙЛ
@@ -82,15 +115,18 @@ web/
   src/
     app/
       api/[...path]/route.ts — прокси /api/* → API_PROXY_TARGET (GET/POST/PUT/DELETE)
+      widget/[...path]/route.ts — прокси /widget/* → WIDGET_PROXY_TARGET (виджет)
       layout.tsx             — metadata (title/OG/Twitter), шрифты, skip-link
-      page.tsx               — секции + JSON-LD (Farm, Product, FAQPage)
+      page.tsx               — секции + JSON-LD (Farm, Product, FAQPage) + <ChatWidget/>
       globals.css            — дизайн-токены «мёд» (@theme), hex-паттерн, анимации
       icon.svg, robots.ts    — favicon, robots.txt
-    components/              — секции (Header…Footer), icons, illustrations, year.tsx
+    components/              — секции (Header…Footer), icons, illustrations, year.tsx,
+                               chat-widget.tsx (виджет консультации, use client)
     lib/
       site.ts                — ВСЕ контакты — ЕДИНАЯ ТОЧКА ИЗМЕНЕНИЯ
       content.ts             — ВСЕ контентные данные (мёд, цены, отзывы, FAQ)
-      api.ts                 — клиент: submitOrder() → POST /api/v1/orders
+      api.ts                 — клиент: submitOrder() → /api/v1/orders;
+                               sendChatMessage() → /widget/api/v1/chat
   next.config.ts             — output: standalone; БЕЗ rewrites (см. правило 6.7)
   Dockerfile                 — 3 стадии: deps → build → runner (standalone, nextjs:1001)
 api/
@@ -107,16 +143,33 @@ api/
   tests/                     — conftest (SQLite in-memory, StaticPool), test_orders.py
   Dockerfile                 — python:3.12-slim, non-root (1000), entrypoint
   docker-entrypoint.sh       — alembic upgrade head → uvicorn (LF-only!)
+widget/                      — модуль консультации (отдельный бэкенд, без БД)
+  app/
+    main.py                  — create_app(settings, llm, kb) — DI
+    chat/                    — schemas (ChatRequest/Reply), prompts, LlmClient
+                               (OpenAI-совместимый, httpx), ChatService (RAG→LLM),
+                               router (POST /chat → 200/422/502/503)
+    rag/                     — chunking, loader (knowledge/*.md), embedder
+                               (LlmEmbedder + NgramHashEmbedder-fallback), store
+                               (InMemoryKnowledgeStore, косинус), base (Protocol)
+    health.py                — /health, /health/ready (llm up/down, docs_indexed)
+    config.py                — Settings: LLM_BASE_URL, LLM_MODEL, LLM_API_KEY, …
+  knowledge/                 — база знаний RAG: honey/faq/delivery/contacts (.md)
+  tests/                     — pytest 30: MockTransport LLM/эмбеддингов, без сети
+  Dockerfile                 — python:3.12-slim, non-root (1000), uvicorn
 deploy/k8s/                  — namespace, web-deployment/service,
                                api-deployment/service, api-hpa (1–5, CPU 70%),
-                               api-configmap, api-secret.example, ingress
+                               api-configmap, api-secret.example,
+                               widget-deployment/service/configmap/secret.example,
+                               ingress (/api → api, /widget → widget, / → web)
 ```
 
 ## 5. Как работать (быстрый старт)
 
 ```bash
-# основной способ — всё в Docker:
-docker compose up --build        # web :3000, api :8000 (docs), postgres :5432
+# основной способ — всё в Docker (LLM_* — из .env; см. «Первый запуск виджета»
+# в LOCAL_DEV.md):
+docker compose up --build        # web :3000, api :8000, widget :8100 (docs), postgres
 docker compose down              # остановить (данные БД сохраняются)
 
 # фронт (локально, без Docker):
@@ -130,12 +183,25 @@ python -m venv .venv && .venv\Scripts\activate    # Windows (Linux: source .venv
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload    # → http://localhost:8000
 pytest                           # 9 тестов, без инфраструктуры
+
+# консультация (локально, без Docker; LLM_* — из .env в корне или env):
+cd widget
+python -m venv .venv && .venv\Scripts\activate
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload    # → http://localhost:8100
+pytest                           # 30 тестов, без инфраструктуры
 ```
 
 E2E-проверка (задача плана): `curl -X POST http://localhost:3000/api/v1/orders
 -H 'Content-Type: application/json' -d '{"name":"Тест","phone":"+7 900 123-45-67","honey":"Липовый"}'`
 → `201 {id, created_at}`; запись видна в psql:
 `docker compose exec postgres psql -U medovaya -d medovaya -c 'SELECT * FROM orders;'`.
+
+E2E-проверка консультации (после заполнения `LLM_*` в `.env`):
+`curl -X POST http://localhost:3000/widget/api/v1/chat -H
+'Content-Type: application/json' -d '{"message":"Сколько стоит липовый мёд?"}'`
+→ `200 {reply, sources: [{title, excerpt, score}], model}`; без LLM — `503`
+и баннер в UI (лендинг при этом работает).
 
 Подробности — `LOCAL_DEV.md`.
 
@@ -186,7 +252,12 @@ E2E-проверка (задача плана): `curl -X POST http://localhost:3
 - [ ] `compose.env.example` → `.env`: пароль БД для прода (не дефолтный!)
 - [ ] `deploy/k8s/`: образы `registry.example.com/medovaya/*` → реальный
       registry; домен `shop.example.com` в ingress; `api-secret` (DATABASE_URL)
-      создать отдельно; `CORS_ORIGINS` → реальный домен (configmap)
+      и `widget-secret` (LLM_*) создать отдельно; `CORS_ORIGINS` → реальный
+      домен (configmap)
+- [ ] `.env` (корень): `LLM_BASE_URL`/`LLM_MODEL`/`LLM_API_KEY` — строка
+      подключения к локальной LLM (не попадает в git)
+- [ ] `widget/knowledge/*.md` — сверить с реальным ассортиментом/ценами
+      (сейчас зеркалирует `web/src/lib/content.ts`)
 
 ## 8. Ключевые решения (почему так)
 
@@ -207,6 +278,16 @@ E2E-проверка (задача плана): `curl -X POST http://localhost:3
 - **Аутентификации/лимитов пока нет** — заявка публична (этап 1 бэкенда).
   Следующие шаги: rate-limit/CAPTCHA, метрики и алерты.
 - **Закреплённые версии Python** — воспроизводимость (требование плана).
+- **`widget/` — отдельный бэкенд** (требование этапа 3): свой образ/порт/
+  тесты, никакого общего кода с `api/`; сбой LLM не роняет приём заявок.
+- **`httpx` вместо openai/langchain-SDK** в `widget/`: 4 лёгкие зависимости,
+  полный контроль над OpenAI-совместимыми вызовами, мок в тестах.
+- **RAG без БД и с fallback-эмбеддером**: знания — статичные `knowledge/*.md`
+  (индекс в памяти при старте); если сервер LLM без `/embeddings` —
+  `NgramHashEmbedder` (детерминированно, офлайн). Chat-only-серверы
+  (vLLM/LM Studio) не «убивают» виджет.
+- **Диалоги не логируются** (MVP): история — в клиенте (окно ≤6). Кандидат
+  в этап 4: логирование диалогов/аналитика + SSE-стриминг.
 
 ## 9. Известные проблемы
 
@@ -240,5 +321,6 @@ E2E-проверка (задача плана): `curl -X POST http://localhost:3
 | 27.11.2026 | Этап 1: лендинг (10/10 шагов плана), SSG/SEO/а11y | `30b6f68`, `e80db0d` |
 | 27.11.2026 | Архив контекста #1 (CONTEXT.md) | `63ccb6e` |
 | 27.11.2026 | Этап 2: монорепо `web/`+`api/`; FastAPI `POST /api/v1/orders` + нормализация телефона; SQLAlchemy+Alembic; pytest 9/9; Dockerfile'ы; compose (web+api+pg); k8s (HPA 1–5, ingress); **E2E проверен** (201 через web-прокси, запись в Postgres). Найденные и устранённые дефекты: rewrites в билд (заменил на route handler), CRLF в entrypoint (→ LF + .gitattributes) | `e13c0a1`, `51a2d6c`, `62f5693`, `3bb830b` |
-| 27.11.2026 | Архив контекста #2: состояние зафиксировано (HEAD `3bb830b`, дерево чистое, стек остановлен, данные БД в volume pgdata, пуш ждёт владельца); исправлена строка «История коммитов» | текущий |
+| 27.11.2026 | Архив контекста #2: состояние зафиксировано (HEAD `3bb830b`, дерево чистое, стек остановлен, данные БД в volume pgdata, пуш ждёт владельца); исправлена строка «История коммитов» | `a61d9c8` |
+| 27.11.2026 | Этап 3: модуль консультации — `widget/` (FastAPI, RAG `knowledge/*.md` + fallback-эмбеддер, OpenAI-совместимый LLM-клиент на httpx, OpenAPI/Swagger, pytest 30/30), виджет-UI в `web/` (`chat-widget.tsx`, `sendChatMessage`, прокси `/widget/*`), compose +k8s (сервис `widget`, `LLM_*` из `.env`, ingress `/widget`). E2E через docker заблокирован сетью среды (PyPI) — дописать при `docker compose up -d --build` | `a61d9c8`…HEAD (см. «История коммитов») |
 

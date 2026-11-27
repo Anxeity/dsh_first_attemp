@@ -1,7 +1,8 @@
 # Инструкция по локальному запуску
 
 Проект «Медовая слобода»: лендинг (Next.js, `web/`) + API приёма заявок
-(FastAPI, `api/`) + PostgreSQL.
+(FastAPI, `api/`) + модуль консультации клиентов (FastAPI + RAG + LLM,
+`widget/`) + PostgreSQL.
 
 ## Способ 1: Docker Compose (рекомендуется)
 
@@ -15,11 +16,44 @@ docker compose up --build
 |----------|-------|---------|
 | `web`    | http://localhost:3000 | лендинг; форма заявок отправляется на `POST /api/v1/orders` |
 | `api`    | http://localhost:8000 | FastAPI: `/health`, `/health/ready`, `/api/v1/orders`, Swagger — http://localhost:8000/docs |
+| `widget` | http://localhost:8100 | Консультант: `/health`, `/health/ready`, `/api/v1/chat`, OpenAPI — http://localhost:8100/docs |
 | `postgres` | localhost:5432 | БД `medovaya`, юзер `medovaya`/`medovaya` (для отладки psql) |
 
 Первый старт: собираются оба образа и поднимается PostgreSQL. Миграции
 (`alembic upgrade head`) применяются автоматически при старте контейнера `api`
-(см. `api/docker-entrypoint.sh`).
+(см. `api/docker-entrypoint.sh`). Контейнер `widget` при старте индексирует
+базу знаний `widget/knowledge/*.md` в памяти (без сети, <1 с).
+
+### Первый запуск виджета: куда вписать LLM
+
+Подключение к LLM **не захардкожено** — только через переменные окружения
+(`.env` в корне → compose → `widget`). `.env` в git **не попадает**
+(`.gitignore`).
+
+```bash
+# 1) создайте .env из шаблона:
+cp compose.env.example .env        # Windows: copy compose.env.example .env
+
+# 2) заполните строки подключения (единственное место):
+LLM_BASE_URL=http://<host>:<port>/v1   # OpenAI-совместимый сервер (vLLM/LM Studio/llama.cpp)
+LLM_MODEL=<имя модели>                  # напр. llama3.1:8b
+LLM_API_KEY=<ключ, если сервер требует auth>   # можно оставить пустым
+
+# 3) поднимайте стек:
+docker compose up -d --build
+```
+
+Пока `LLM_*` не заполнены — стек поднимается с дефолтом
+`http://host.docker.internal:11434/v1`, `/health/ready` отдаёт `503`
+(`"llm": false`), а виджет в браузере показывает баннер
+«Консультант временно недоступен… позвоните {телефон из site.ts}» —
+лендинг и приём заявок при этом работают.
+
+Полный список переменных виджета: `LLM_BASE_URL`, `LLM_MODEL`,
+`LLM_API_KEY`, `EMBEDDING_MODEL` (пусто → локальный fallback-эмбеддер RAG),
+`LLM_TIMEOUT`, `LLM_MAX_TOKENS`, `LLM_TEMPERATURE`, `RAG_TOP_K`,
+`KNOWLEDGE_DIR`, `WIDGET_PORT`, `ENV`, `LOG_LEVEL`, `CORS_ORIGINS`
+(дефолты — `widget/app/config.py`).
 
 Остановка:
 
@@ -40,7 +74,8 @@ docker compose exec postgres psql -U medovaya -d medovaya -c 'SELECT * FROM orde
 ```
 
 Переопределение портов/паролей — через `.env` в корне (шаблон `compose.env.example`):
-`WEB_PORT`, `API_PORT`, `PG_PORT`, `POSTGRES_PASSWORD`, `CORS_ORIGINS`.
+`WEB_PORT`, `API_PORT`, `PG_PORT`, `POSTGRES_PASSWORD`, `WIDGET_PORT`,
+`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `EMBEDDING_MODEL`, `CORS_ORIGINS`.
 
 ## Способ 2: локальная разработка без Docker (hot reload)
 
@@ -55,7 +90,14 @@ pip install -r requirements-dev.txt
 uvicorn app.main:app --reload
 # → http://localhost:8000, Swagger: http://localhost:8000/docs
 
-# терминал 2 — фронт
+# терминал 2 — модуль консультации (LLM_* — из .env в корне или env-переменных)
+cd widget
+python -m venv .venv && .venv\Scripts\activate
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload
+# → http://localhost:8100, Swagger: http://localhost:8100/docs
+
+# терминал 3 — фронт
 cd web
 npm install
 npm run dev
@@ -64,13 +106,24 @@ npm run dev
 
 Запросы `POST /api/v1/orders` с лендинга в этом режиме идут через route
 handler `web/src/app/api/[...path]/route.ts`, который проксирует их на
-`API_PROXY_TARGET` (по умолчанию `http://localhost:8000`) — CORS не нужен.
+`API_PROXY_TARGET` (по умолчанию `http://localhost:8000`); запросы виджета
+`POST /widget/api/v1/chat` — через `web/src/app/widget/[...path]/route.ts`
+на `WIDGET_PROXY_TARGET` (по умолчанию `http://localhost:8100`) — CORS не нужен.
 
 ### Тесты API
 
 ```bash
 cd api
 pytest            # 9 тестов: 201/валидация 422/нормализация телефона/health (SQLite in-memory)
+```
+
+### Тесты модуля консультации
+
+```bash
+cd widget
+pytest            # 30 тестов: chat 200/422/502/503, RAG (чанкинг, поиск, эмбеддеры),
+                  # health, OpenAPI — LLM/эмбеддинги мокаются (httpx.MockTransport),
+                  # инфраструктура не нужна
 ```
 
 ### Команды фронта
@@ -85,20 +138,22 @@ pytest            # 9 тестов: 201/валидация 422/нормализ�
 ## Структура проекта
 
 ```
-├── compose.yaml        — docker compose: web + api + postgres
-├── compose.env.example — шаблон .env для compose (порты, пароли)
+├── compose.yaml        — docker compose: web + api + widget + postgres
+├── compose.env.example — шаблон .env для compose (порты, пароли, LLM_*)
 ├── web/                — фронтенд (Next.js 16, App Router, Tailwind 4)
 │   ├── src/
 │   │   ├── app/
 │   │   │   ├── api/[...path]/route.ts — прокси /api/* → API_PROXY_TARGET
+│   │   │   ├── widget/[...path]/route.ts — прокси /widget/* → WIDGET_PROXY_TARGET
 │   │   │   ├── layout.tsx              — метаданные, шрифты
-│   │   │   ├── page.tsx                — секции + JSON-LD
+│   │   │   ├── page.tsx                — секции + JSON-LD + <ChatWidget/>
 │   │   │   └── globals.css             — дизайн-токены
-│   │   ├── components/                 — секции лендинга (Header … Footer)
+│   │   ├── components/                 — секции лендинга (Header … Footer),
+│   │   │                                chat-widget.tsx (виджет консультации)
 │   │   └── lib/
 │   │       ├── site.ts                 — контакты (плейсхолдеры)
 │   │       ├── content.ts              — мёд, цены, отзывы, FAQ
-│   │       └── api.ts                  — клиент API (submitOrder)
+│   │       └── api.ts                  — клиент API (submitOrder, sendChatMessage)
 │   └── Dockerfile                      — multi-stage, output: standalone
 ├── api/                — бэкенд (FastAPI, SQLAlchemy 2.0, Alembic)
 │   ├── app/
@@ -112,7 +167,20 @@ pytest            # 9 тестов: 201/валидация 422/нормализ�
 │   ├── alembic/          — миграции (0001_create_orders)
 │   ├── tests/            — pytest + TestClient (SQLite in-memory)
 │   └── Dockerfile        — python:3.12-slim, non-root, alembic upgrade head
-└── deploy/k8s/           — манифесты Kubernetes (namespace, web, api, HPA, ingress)
+├── widget/               — модуль консультации (FastAPI, без БД)
+│   ├── app/
+│   │   ├── main.py       — create_app(settings, llm, kb) — DI
+│   │   ├── chat/         — schemas, prompts, LlmClient (OpenAI-совместимый),
+│   │   │                   ChatService (RAG → промпт → LLM), router (POST /chat)
+│   │   ├── rag/          — chunking, load_knowledge, LlmEmbedder +
+│   │   │                   NgramHashEmbedder (fallback), InMemoryKnowledgeStore
+│   │   ├── health.py     — /health, /health/ready (LLM + docs_indexed)
+│   │   └── config.py     — pydantic-settings (LLM_BASE_URL, LLM_MODEL, …)
+│   ├── knowledge/        — база знаний RAG (honey/faq/delivery/contacts .md)
+│   ├── tests/            — pytest (MockTransport LLM/эмбеддингов, без сети)
+│   └── Dockerfile        — python:3.12-slim, non-root, uvicorn
+└── deploy/k8s/           — манифесты Kubernetes (namespace, web, api, HPA,
+                            widget, ingress /api→api, /widget→widget)
 ```
 
 ## Архитектура приёмки заявок
@@ -128,6 +196,26 @@ SQLAlchemy → PostgreSQL (таблица `orders`, UUID PK).
 - **Миграции**: `alembic upgrade head` — в Docker entrypoint; в Kubernetes —
   один раз вручную до скейла (HPA).
 
+## Архитектура консультации (виджет)
+
+Браузер → `POST /widget/api/v1/chat` (web) → route handler
+(`WIDGET_PROXY_TARGET`) → FastAPI `widget/` → RAG-поиск по
+`knowledge/*.md` (чанки + векторы, косинус, top-K) → prompt с источниками →
+локальная LLM (OpenAI-совместимый `{LLM_BASE_URL}/chat/completions`) →
+`{reply, sources, model}`.
+
+- **Отдельный бэкенд**: `widget/` не связан с `api/` (свой образ, порт 8100,
+  нет БД); сбой LLM не влияет на приём заявок.
+- **Строка подключения к LLM — в конфиге**: `LLM_BASE_URL`/`LLM_MODEL`/
+  `LLM_API_KEY` — только через `.env` → compose (`.env` не в git).
+- **Fallback-эмбеддер**: если `EMBEDDING_MODEL` не задан или сервер не отдаёт
+  `/embeddings`, RAG переключается на локальный n-gram-hash эмбеддер
+  (виджет работает, качество поиска ниже).
+- **Деградация без LLM**: `/health/ready` → 503 `{llm: false}`; браузер видит
+  баннер «консультант временно недоступен, позвоните…» — лендинг работает.
+- **Диалоги не хранятся**: история (окно ≤6 сообщений) — в состоянии
+  компонента и пересылается с запросом.
+
 ## Кастомизация (фронт)
 
 - **Контакты** — `web/src/lib/site.ts`.
@@ -140,8 +228,10 @@ SQLAlchemy → PostgreSQL (таблица `orders`, UUID PK).
 
 - **Docker (единый хост)**: `docker compose up -d --build` за ингрессом/reverse-proxy.
 - **Kubernetes**: манифесты в `deploy/k8s/` (namespace `medovaya`):
-  web (Deployment ×2) и api (Deployment + Service + **HPA 1–5**) за Ingress
-  (`/api` → api, `/` → web). `DATABASE_URL` — в Secret (`api-secret.example.yaml`),
-  образы и домен — подставить свои (`registry.example.com/medovaya/*`, `shop.example.com`).
+  web (Deployment ×2), api (Deployment + Service + **HPA 1–5**) и
+  widget (Deployment + Service) за Ingress (`/api` → api, `/widget` → widget,
+  `/` → web). `DATABASE_URL` — в Secret (`api-secret.example.yaml`),
+  `LLM_*` — в Secret (`widget-secret.example.yaml`), образы и домен —
+  подставить свои (`registry.example.com/medovaya/*`, `shop.example.com`).
 - **Vercel/статик**: фронт статичен (SSG), но приём заявок нужен API —
   Vercel только как опция для витрины; заявки идут через `API_PROXY_TARGET`.
