@@ -34,12 +34,17 @@
   - [x] k8s: `deploy/k8s/` (namespace `medovaya`, web ×2, api + HPA 1–5,
     ingress `/api`→api; пробы `/health`, `/health/ready`)
   - [x] Документация: `LOCAL_DEV.md` переписана под compose; этот файл
-- [ ] **Пуш**: коммиты локальные; пуш — владелец (SSH из среды агента не работает, 9.1)
+- [ ] **Пуш**: коммиты локальные; пуш — владелец (SSH из среды агента не работает, 9.1).
+  Локальный `main` на 4 коммита впереди `origin/main` (e13c0a1…3bb830b).
 - [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7)
+- Стек в момент записи (после E2E-проверки): **остановлен** (`docker compose down`);
+  данные БД сохранены в volume `medovaya-sloboda_pgdata`.
+  Восстановление: `docker compose up -d` (web :3000, api :8000, postgres :5432).
 
-История: `fe2933b` (README) → `93bfb63` → `30b6f68` (feat: landing) →
-`e80db0d` (Frist prototype. Only Web.) → `a3d1c2f` (refactor: монорепо web/+api/)
-→ коммиты этапа 2.
+История коммитов: `fe2933b` (init) → `93bfb63` (manual) → `30b6f68` (feat: landing) →
+`e80db0d` (Frist prototype. Only Web.) → `63ccb6e` (docs: CONTEXT.md) →
+`e13c0a1` (refactor: web/ монорепо, standalone, proxy) → `51a2d6c` (feat(api): FastAPI) →
+`62f5693` (feat(deploy): compose + k8s) → `3bb830b` (docs: план этапа 2, доки) = HEAD.
 
 ## 3. Стек
 
@@ -227,4 +232,13 @@ E2E-проверка (задача плана): `curl -X POST http://localhost:3
 - Локальный запуск и архитектура: `LOCAL_DEV.md`
 - Документация Next.js 16: https://nextjs.org/docs (обращать внимание на PPR)
 - Документация FastAPI: https://fastapi.tiangolo.com
+
+## 11. Журнал изменений (changelog)
+
+| Дата | Событие | Коммиты |
+|---|---|---|
+| 27.11.2026 | Этап 1: лендинг (10/10 шагов плана), SSG/SEO/а11y | `30b6f68`, `e80db0d` |
+| 27.11.2026 | Архив контекста #1 (CONTEXT.md) | `63ccb6e` |
+| 27.11.2026 | Этап 2: монорепо `web/`+`api/`; FastAPI `POST /api/v1/orders` + нормализация телефона; SQLAlchemy+Alembic; pytest 9/9; Dockerfile'ы; compose (web+api+pg); k8s (HPA 1–5, ingress); **E2E проверен** (201 через web-прокси, запись в Postgres). Найденные и устранённые дефекты: rewrites в билд (заменил на route handler), CRLF в entrypoint (→ LF + .gitattributes) | `e13c0a1`, `51a2d6c`, `62f5693`, `3bb830b` |
+| 27.11.2026 | Архив контекста #2: состояние зафиксировано (HEAD `3bb830b`, дерево чистое, стек остановлен, данные БД в volume pgdata, пуш ждёт владельца); исправлена строка «История коммитов» | текущий |
 
