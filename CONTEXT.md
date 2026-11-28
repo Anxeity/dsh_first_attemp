@@ -58,23 +58,32 @@
     web: `WIDGET_PROXY_TARGET=http://widget:8100`
   - [x] k8s: `widget-deployment/service/configmap/secret.example`,
     ingress `/widget` → widget
-  - [ ] **E2E через docker**: заблокирован сетью среды (PyPI недоступен в
-    момент записи — build `widget` не завершился; доки/тесты/код готовы).
-    Восстановление: `docker compose up -d --build` (сеть вернулась) +
-    заполнить `LLM_*` в `.env` → E2E: `curl -X POST
+  - [x] **E2E через docker**: `docker compose up -d` → web :3000 (лендинг
+    200), widget :8100 (`/health` 200, `/health/ready` 503 `{llm: false,
+    docs_indexed: 10}` — RAG проиндексирован, fallback-эмбеддер), прокси
+    `POST :3000/widget/api/v1/chat` → 503 с баннером (LLM не подключён —
+    деградация как спроектировано); регрессия `POST :3000/api/v1/orders` →
+    201 + запись в Postgres. Живой ответ LLM — после заполнения `LLM_*` в
+    `.env` (проверка: `curl -X POST
     http://localhost:3000/widget/api/v1/chat -H 'Content-Type: application/json'
-    -d '{"message":"Сколько стоит липовый мёд?"}'`
-- [ ] **Пуш**: коммиты локальные; пуш — владелец (SSH из среды агента не работает, 9.1).
+    -d '{"message":"Сколько стоит липовый мёд?"}'` → `200 {reply, sources}`)
+  - [x] `widget/Dockerfile`: build-арги `PIP_INDEX_URL`/`PIP_RETRIES`/
+    `PIP_TIMEOUT` — сборка в сетях, где pypi.org недоступен (9.7)
+- [ ] **Пуш**: коммиты локальные (6 впереди `origin/main`); пуш — владелец
+  (SSH из среды агента не работает, 9.1).
 - [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7) +
   заполнить `LLM_*` в `.env` (раздел «Первый запуск виджета» в `LOCAL_DEV.md`)
-- Стек в момент записи: **остановлен** (web/api/postgres из этапа 2;
-  `widget` не собран — сеть). Данные БД в volume `medovaya-sloboda_pgdata`.
-  Восстановление: `docker compose up -d --build`.
+- Стек в момент записи: **поднят** (`docker compose up -d`: web, api,
+  widget, postgres — все healthy). Остановка: `docker compose down`
+  (данные БД в volume `medovaya-sloboda_pgdata`).
 
 История коммитов: `fe2933b` (init) → `93bfb63` (manual) → `30b6f68` (feat: landing) →
 `e80db0d` (Frist prototype. Only Web.) → `63ccb6e` (docs: CONTEXT.md) →
 `e13c0a1` (refactor: web/ монорепо, standalone, proxy) → `51a2d6c` (feat(api): FastAPI) →
-`62f5693` (feat(deploy): compose + k8s) → `3bb830b` (docs: план этапа 2, доки) = HEAD.
+`62f5693` (feat(deploy): compose + k8s) → `3bb830b` (docs: план этапа 2, доки) →
+`a61d9c8` (docs: архив контекста #2) → `4b153d1` (feat(web): виджет) →
+`09ce770` (feat(deploy): compose+k8s widget) → `e6fbad8` (feat(widget): модуль) →
+`5fa7d76` (docs: этап 3) → `3918493` (fix(widget): Dockerfile pip/build-арги) = HEAD.
 
 ## 3. Стек
 
@@ -306,6 +315,12 @@ E2E-проверка консультации (после заполнения `
    гонять тело запроса из файла (`--data @file.json`).
 6. `plan.md` — файл владельца (НЕ редактировать). `README.md`/`LOCAL_DEV.md`/
    `CONTEXT.md`/`plan/PLAN*.md` — ведёт агент по поручению.
+7. **pypi.org недоступен в этой сети** (TCP-коннект есть, но HTTPS-риды/
+   TLS-хендшейк таймаутят; npm/зеркала PyPI работают). Сборка `widget`
+   (pip) падает ~100 c на 5 ретраях. **Обход:** `docker compose build
+   --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple widget`
+   (build-арг уже в `widget/Dockerfile`; дефолт — pypi.org). Хостовый pip
+   (`api/.venv`) при этом работает нестабильно — не полагаться.
 
 ## 10. Ссылки
 
@@ -322,5 +337,5 @@ E2E-проверка консультации (после заполнения `
 | 27.11.2026 | Архив контекста #1 (CONTEXT.md) | `63ccb6e` |
 | 27.11.2026 | Этап 2: монорепо `web/`+`api/`; FastAPI `POST /api/v1/orders` + нормализация телефона; SQLAlchemy+Alembic; pytest 9/9; Dockerfile'ы; compose (web+api+pg); k8s (HPA 1–5, ingress); **E2E проверен** (201 через web-прокси, запись в Postgres). Найденные и устранённые дефекты: rewrites в билд (заменил на route handler), CRLF в entrypoint (→ LF + .gitattributes) | `e13c0a1`, `51a2d6c`, `62f5693`, `3bb830b` |
 | 27.11.2026 | Архив контекста #2: состояние зафиксировано (HEAD `3bb830b`, дерево чистое, стек остановлен, данные БД в volume pgdata, пуш ждёт владельца); исправлена строка «История коммитов» | `a61d9c8` |
-| 27.11.2026 | Этап 3: модуль консультации — `widget/` (FastAPI, RAG `knowledge/*.md` + fallback-эмбеддер, OpenAI-совместимый LLM-клиент на httpx, OpenAPI/Swagger, pytest 30/30), виджет-UI в `web/` (`chat-widget.tsx`, `sendChatMessage`, прокси `/widget/*`), compose +k8s (сервис `widget`, `LLM_*` из `.env`, ingress `/widget`). E2E через docker заблокирован сетью среды (PyPI) — дописать при `docker compose up -d --build` | `a61d9c8`…HEAD (см. «История коммитов») |
+| 27.11.2026 | Этап 3: модуль консультации — `widget/` (FastAPI, RAG `knowledge/*.md` + fallback-эмбеддер, OpenAI-совместимый LLM-клиент на httpx, OpenAPI/Swagger, pytest 30/30), виджет-UI в `web/` (`chat-widget.tsx`, `sendChatMessage`, прокси `/widget/*`), compose +k8s (сервис `widget`, `LLM_*` из `.env`, ingress `/widget`). **E2E через docker проверен**: стек поднят, `/health/ready` 503 `{llm:false, docs_indexed:10}`, `POST :3000/widget/api/v1/chat` → 503-баннер (LLM не подключён), регрессия `orders` → 201. Найденные и устранённые дефекты: pypi.org недоступен в сети среды (→ build-арг `PIP_INDEX_URL` в `widget/Dockerfile`, сборка через зеркало), устаревший образ web не имел прокси `/widget` (→ rebuild) | `4b153d1`, `09ce770`, `e6fbad8`, `5fa7d76`, `3918493` |
 
