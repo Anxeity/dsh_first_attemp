@@ -1,0 +1,9 @@
+# Продакшен-зависимости модуля mcp/ (зафиксированные пины — как в api/ и widget/)
+fastapi==0.116.1
+uvicorn[standard]==0.35.0
+httpx==0.28.1
+pydantic-settings==2.10.1
+mcp==1.20.0
+# mcp 1.20.0 использует приватный pydantic-API eval_type_backport (удалён в
+# pydantic 2.14) — пины совместимой версии, иначе ImportError при импорте mcp.
+pydantic==2.11.7

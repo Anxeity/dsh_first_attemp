@@ -1,0 +1,3 @@
+# Тестовые зависимости модуля mcp/
+-r requirements.txt
+pytest==8.4.1
