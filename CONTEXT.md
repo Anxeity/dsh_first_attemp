@@ -100,11 +100,41 @@
     `docs_indexed: 14` (было 10)
   - [x] **Пуш**: завершён владельцем (28.11.2026) — `origin/main` =
     `15fd3e2` (весь этап 4 в GitHub)
+- [x] **Этап 5 — MCP + сорта в БД + заказ через виджет** (план
+  `plan/PLAN-MCP-ORDER.md`, 28.11.2026):
+  - [x] `api/`: таблица `honeys` (миграция `0002_create_honeys`: схема +
+    сид 4 сортов из `web/src/lib/content.ts`), `HoneyRepository` (+`upsert`),
+    `GET /api/v1/honeys` (порядок `price_500 ASC`); `pytest` **13/13**
+  - [x] `mcp/` — **отдельный модуль** (решение владельца): FastMCP
+    streamable HTTP на `:8200/mcp` (инструменты `create_order`,
+    `list_honeys` → REST `api/` через httpx); без БД и бизнес-логики
+    (правило 4). MCP-app — **корневое** ASGI-приложение (mount под
+    FastAPI не работает: lifespan не выполняется); `/health` и
+    `/health/ready` (503 без api/) — в том же app. `pytest` **7/7**
+  - [x] `widget/`: tool-calling (LLM → `create_order`/`list_honeys` через
+    `McpOrderClient` → MCP; цикл ≤5 раундов, `ENABLE_TOOL_CALLING` —
+    аварийный выключатель; промпт — секция заказа); `pytest` **53/53**
+  - [x] `web/`: `fetchHoneys()` + select сортов в форме из
+    `GET /api/v1/honeys` (fallback — `content.ts`); кнопка «Создать заказ»
+    в `chat-widget.tsx` → сообщение «Хочу заказать мёд»; lint + build ✓
+  - [x] compose/k8s: сервис `mcp` (+`MCP_PORT`), `widget` — `MCP_URL=
+    http://mcp:8200/mcp`, mcp-манифесты; ингресс не меняется
+  - [x] E2E: живой сценарий заказа через чат (28.11.2026): «Хочу заказать
+    мёд» → LLM (Qwen3.8-27B) уточняет имя/телефон/сорт → tool_call
+    `create_order` → MCP → `api/` → запись в `orders` (psql: Иван Петров,
+    `+79161234567`, Липовый) → в чате номер заявки. MCP-смоук из контейнера
+    (`tools/list`, `create_order` → id) ✓; widget→mcp connectivity ✓;
+    регрессия: `POST /api/v1/orders` → 201, FAQ-чат → 200, лендинг → 200.
+    Tool-calling у Qwen3.8-27B **работает** (сервер поддерживает) —
+    деградация `ENABLE_TOOL_CALLING=false` не потребовалась
+  - Пины: `mcp==1.20.0` + `pydantic==2.11.7` в `mcp/` и `widget/`
+    (mcp 1.20.0 использует приватный pydantic-API, удалённый в 2.14)
 - [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7).
   `LLM_*` в `.env` уже заполнены (виджет отвечает через LLM — 28.11.2026)
 - Стек в момент записи: **поднят** (`docker compose up -d`: web, api,
-  widget, postgres — все healthy; readiness виджета `llm: true`,
-  `docs_indexed: 14`; образы web/widget пересобраны после этапа 4).
+  widget, mcp, postgres — 5 сервисов; readiness виджета `llm: true`,
+  `docs_indexed: 15`; mcp `:8200/health/ready` 200; `alembic current`
+  = `0002`; образы api/mcp/widget/web пересобраны после этапа 5).
   Остановка: `docker compose down` (данные БД в volume `medovaya-sloboda_pgdata`).
 
 История коммитов: `fe2933b` (init) → `93bfb63` (manual) → `30b6f68` (feat: landing) →
@@ -341,6 +371,23 @@ E2E-проверка консультации (после заполнения `
   («от 390 ₽ / бесплатно от 2000 ₽ / в день заказа») заменены в
   `widget/knowledge/` и `web/src/lib/content.ts`. Обновление условий —
   сначала канон, затем KB и лендинг (защита: `tests/test_faq.py`).
+- **`mcp/` — отдельный модуль** (решение владельца, этап 5): MCP-адаптер
+  «MCP ⇄ REST» (FastMCP streamable HTTP, :8200, без БД) — валидация,
+  каталог и записи — только в `api/`; изоляция сбоев/жизненных циклов.
+  MCP-app — корневое ASGI-приложение: `streamable_http_app()` FastMCP
+  требует выполнения lifespan (task-group session manager), под
+  `app.mount()` lifespan не вызывается — проверено по SDK 1.20.0.
+  `/health*` добавляются в тот же Starlette-app.
+- **Сорта мёда — таблица `honeys` в БД** (этап 5): сид — миграция
+  `0002` (данные из `content.ts`); источник цен/сортов для заказов
+  (форма лендинга через `GET /api/v1/honeys`, чат через MCP
+  `list_honeys`). `content.ts` остаётся витриной SSG (при `next build`
+  api-контейнера нет) и fallback'ом формы. Смена цен/сортов: новая
+  дата-миграция + правка `content.ts` + сверка `widget/knowledge/honey.md`.
+- **Пины `mcp==1.20.0` + `pydantic==2.11.7`** (в `mcp/` и `widget/`):
+  mcp 1.20.0 использует `pydantic._internal...eval_type_backport` —
+  приватный API, удалённый в pydantic 2.14; без пина Docker-сборка
+  подтягивает свежий pydantic → ImportError при старте.
 
 ## 9. Известные проблемы
 
@@ -391,4 +438,5 @@ E2E-проверка консультации (после заполнения `
 | 28.11.2026 | Архив контекста #3: состояние зафиксировано (HEAD `3894527` = `origin/main` — **пуш завершён**, дерево чистое, стек поднят: web/api/widget/postgres, readiness виджета `llm: true`; данные БД в volume `medovaya-sloboda_pgdata`) | `094dc1a` |
 | 28.11.2026 | Этап 4: обогащение RAG типовыми вопросами (`widget_question.md` — канон, решение владельца): `knowledge/` — новый `orders.md` (заказ + оплата при получении), `delivery.md` по канону (самовывоз/СДЭК/Почта, от 100 ₽, 2 рабочих дня + служба; убраны «390 ₽ / бесплатно от 2000 ₽ / в день заказа»), `honey.md` — «самый привычный — липовый» + разделы цены/выбор сорта. Тесты `test_faq.py` (14, против реального `knowledge/`): RAG top-1 + фрагменты канонических ответов в LLM-контексте; `pytest` 44/44. Фронт: FAQ «Как заказать мёд?», доставка/оплата → канон (FAQ/бенефиты/процесс), чип в виджете; lint+build ✓. **E2E docker**: 7 вопросов через `:3000/widget/api/v1/chat` → 200, ответы совпадают с каноном, readiness `docs_indexed: 14`. Найденные и устранённые дефекты: фрагменты ответов вытеснялись из вырезок 256 символов (→ сокращены первые секции `orders.md`/`delivery.md`), хэш-коллизии fallback-эмбеддера на «почему мёд густеет» (→ каноническая формулировка «мёд густеет, потому что кристаллизуется» в чанке у заголовка) | `77952ea`, `539a67e`, `2fd0e88`, `ca55c3d` |
 | 28.11.2026 | Архив контекста #4: состояние зафиксировано (HEAD `15fd3e2` = `origin/main` — **пуш этапа 4 завершён владельцем**, дерево чистое, стек поднят: web/api/widget/postgres — все Up, readiness виджета `llm: true, docs_indexed: 14`; образы web/widget пересобраны после этапа 4; данные БД в volume `medovaya-sloboda_pgdata`) | текущий коммит |
+| 28.11.2026 | Этап 5 (план `plan/PLAN-MCP-ORDER.md`): `api/` — таблица `honeys` (миграция `0002`: схема + сид 4 сортов из `content.ts`), `HoneyRepository` (+`upsert`), `GET /api/v1/honeys` (порядок price_500 ASC), pytest 13/13. `mcp/` — новый отдельный модуль (решение владельца): FastMCP streamable HTTP :8200/mcp, инструменты `create_order`/`list_honeys` → REST api/ (адаптер без БД); MCP-app — корневое ASGI-приложение (mount не работает: lifespan SDK не запускается); pytest 7/7 (реальный MCP-клиент, ASGITransport). `widget/` — tool-calling (LLM → `McpOrderClient` → MCP; цикл ≤5, `ENABLE_TOOL_CALLING`), pytest 53/53. `web/` — `fetchHoneys()`, select сортов в форме из endpoint (fallback `content.ts`), кнопка «Создать заказ» в виджете; lint+build ✓. compose/k8s — сервис `mcp` (`MCP_PORT`), `MCP_URL` у widget, mcp-манифесты (ингресс без изменений). Пины `mcp==1.20.0` + `pydantic==2.11.7` (приватный pydantic-API mcp 1.20.0 удалён в 2.14). Дефекты, найденные и устранённые: pip-«зависание» (ключ: `--disable-pip-version-check` — version-check идёт на недоступный pypi.org), starlette-бум (mcp тянет starlette 1.x, несовместимый с fastapi 0.116 → `starlette<0.48`/существующие 0.47.3) | коммиты — ниже (шаг 9) |
 
