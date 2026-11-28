@@ -4,9 +4,17 @@
 llama.cpp. Используются два эндпоинта: POST /chat/completions (генерация)
 и GET /models (ping для /health/ready). Без тяжёлых SDK: полный контроль
 над запросами и простой мокинг в тестах (httpx.MockTransport).
+
+complete() возвращает Completion: текст и/или tool_calls (OpenAI
+function-calling) — для создания заказов через MCP (см. app/orders/).
 """
 
+from __future__ import annotations
+
+import json
 import logging
+from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 
@@ -27,6 +35,55 @@ class LlmBadResponse(LlmError):
     """LLM отклонил запрос (4xx) или ответил некорректно → HTTP 502."""
 
 
+@dataclass(slots=True)
+class ToolCall:
+    """Один вызов инструмента, запрошенный LLM (OpenAI tool_calls)."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class Completion:
+    """Ответ LLM: текст и/или список tool_calls."""
+
+    content: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+def _parse_tool_calls(raw: Any) -> list[ToolCall]:
+    """tool_calls из ответа LLM (arguments — JSON-строка или объект)."""
+    tool_calls: list[ToolCall] = []
+    if not isinstance(raw, list):
+        return tool_calls
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        function = item.get("function") or {}
+        args_raw = function.get("arguments")
+        if isinstance(args_raw, str):
+            try:
+                arguments = json.loads(args_raw)
+            except ValueError:
+                logger.warning("llm: tool_calls[%d]: аргументы не JSON", index)
+                arguments = {}
+        elif isinstance(args_raw, dict):
+            arguments = args_raw
+        else:
+            arguments = {}
+        if not isinstance(arguments, dict):
+            arguments = {}
+        tool_calls.append(
+            ToolCall(
+                id=str(item.get("id") or f"call_{index}"),
+                name=str(function.get("name") or ""),
+                arguments=arguments,
+            )
+        )
+    return tool_calls
+
+
 class LlmClient:
     """Тонкая обёртка над OpenAI-совместимым /chat/completions."""
 
@@ -45,14 +102,20 @@ class LlmClient:
             headers["authorization"] = f"Bearer {self._settings.llm_api_key}"
         return headers
 
-    async def complete(self, messages: list[dict[str, str]]) -> str:
-        """Генерирует ответ на сообщения (system → ... → user)."""
-        payload = {
+    async def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+    ) -> Completion:
+        """Генерирует ответ (текст и/или tool_calls) на сообщения."""
+        payload: dict[str, Any] = {
             "model": self._settings.llm_model,
             "messages": messages,
             "max_tokens": self._settings.llm_max_tokens,
             "temperature": self._settings.llm_temperature,
         }
+        if tools:
+            payload["tools"] = tools
         try:
             response = await self._client.post(
                 self._url("/chat/completions"), json=payload, headers=self._headers()
@@ -69,13 +132,15 @@ class LlmClient:
             )
         try:
             data = response.json()
-            content = data["choices"][0]["message"]["content"]
+            choices = data.get("choices") or []
+            message = choices[0].get("message") or {} if choices else {}
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LlmBadResponse("некорректный формат ответа LLM") from exc
-        content = (content or "").strip()
-        if not content:
+        content = (message.get("content") or "").strip()
+        tool_calls = _parse_tool_calls(message.get("tool_calls"))
+        if not content and not tool_calls:
             raise LlmBadResponse("LLM вернул пустой ответ")
-        return content
+        return Completion(content=content, tool_calls=tool_calls)
 
     async def ping(self) -> bool:
         """GET /models: жив ли сервер (для /health/ready)."""

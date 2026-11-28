@@ -4,6 +4,7 @@
 (названия совпадают с именами полей, регистр не важен):
 LLM_BASE_URL, LLM_MODEL, LLM_API_KEY, LLM_TIMEOUT, LLM_MAX_TOKENS,
 LLM_TEMPERATURE, EMBEDDING_MODEL, RAG_TOP_K, KNOWLEDGE_DIR,
+MCP_URL, MCP_TIMEOUT, ENABLE_TOOL_CALLING,
 ENV, LOG_LEVEL, CORS_ORIGINS.
 
 LLM_* — строка подключения к локальному OpenAI-совместимому серверу
@@ -41,6 +42,16 @@ class Settings(BaseSettings):
     embedding_model: str = ""
     rag_top_k: int = 3
     knowledge_dir: str = "knowledge"
+
+    # --- MCP (заказы через модуль mcp/, tool-calling LLM) ---------------
+    # Эндпоинт MCP (streamable HTTP) модуля mcp/; внутри compose —
+    # http://mcp:8200/mcp.
+    mcp_url: str = "http://localhost:8200/mcp"
+    mcp_timeout: float = 15.0
+    # Tool-calling (LLM → MCP-инструменты). False — аварийный выключатель
+    # (если LLM-сервер не поддерживает tool-calling): консультант отвечает
+    # без инструментов, заказы — через форму на сайте.
+    enable_tool_calling: bool = True
 
     @property
     def cors_origin_list(self) -> list[str]:
