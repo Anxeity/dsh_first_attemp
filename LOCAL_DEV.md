@@ -43,6 +43,18 @@ LLM_API_KEY=<ключ, если сервер требует auth>   # можно
 docker compose up -d --build
 ```
 
+В `.env` **без пробела после `=`**: `LLM_MODEL=llama3.1:8b`, а не
+`LLM_MODEL= llama3.1:8b`.
+
+**Имя модели** — спросить у сервера: `GET {LLM_BASE_URL}/models` отдаёт
+список доступных для ключа моделей. Если хостовая сеть не видит сервер
+(curl с хоста: HTTP 000/таймаут), а контейнеры видят — гонять запрос из
+контейнера виджета (та же сеть, что у виджета):
+
+```bash
+docker compose exec -T widget python -c "import httpx,os; r=httpx.get(os.environ['LLM_BASE_URL'].rstrip('/')+'/models', headers={'authorization':'Bearer '+os.environ.get('LLM_API_KEY','')}, timeout=25); print(r.status_code, [m['id'] for m in r.json()['data']])"
+```
+
 Пока `LLM_*` не заполнены — стек поднимается с дефолтом
 `http://host.docker.internal:11434/v1`, `/health/ready` отдаёт `503`
 (`"llm": false`), а виджет в браузере показывает баннер
@@ -71,6 +83,11 @@ curl -X POST http://localhost:3000/api/v1/orders \
 # → 201 {"id": "...", "created_at": "..."}
 
 docker compose exec postgres psql -U medovaya -d medovaya -c 'SELECT * FROM orders;'
+
+# виджет консультанта: вопрос про мёд → 200 {reply, sources, model}
+curl -X POST http://localhost:3000/widget/api/v1/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"Сколько стоит липовый мёд?"}'
 ```
 
 Переопределение портов/паролей — через `.env` в корне (шаблон `compose.env.example`):

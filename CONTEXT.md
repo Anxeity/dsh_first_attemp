@@ -67,15 +67,21 @@
     `.env` (проверка: `curl -X POST
     http://localhost:3000/widget/api/v1/chat -H 'Content-Type: application/json'
     -d '{"message":"Сколько стоит липовый мёд?"}'` → `200 {reply, sources}`)
+  - [x] **Живой LLM (28.11.2026)**: `.env` → `LLM_MODEL=Qwen3.8-27B` (единственная
+    модель, доступная под ключом — список получен через `GET /models` из
+    контейнера виджета, т.к. хост сервер не видит); `docker compose up -d
+    widget` → `/health/ready` `200 {"llm": true, "docs_indexed": 10}`; E2E:
+    «Сколько стоит 500 граммов липового мёда?» → `200`, верная цена (550 ₽),
+    RAG-источники, ~4 c. Убраны пробелы после `=` в `.env`
   - [x] `widget/Dockerfile`: build-арги `PIP_INDEX_URL`/`PIP_RETRIES`/
     `PIP_TIMEOUT` — сборка в сетях, где pypi.org недоступен (9.7)
 - [ ] **Пуш**: коммиты локальные (6 впереди `origin/main`); пуш — владелец
   (SSH из среды агента не работает, 9.1).
-- [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7) +
-  заполнить `LLM_*` в `.env` (раздел «Первый запуск виджета» в `LOCAL_DEV.md`)
+- [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7).
+  `LLM_*` в `.env` уже заполнены (виджет отвечает через LLM — 28.11.2026)
 - Стек в момент записи: **поднят** (`docker compose up -d`: web, api,
-  widget, postgres — все healthy). Остановка: `docker compose down`
-  (данные БД в volume `medovaya-sloboda_pgdata`).
+  widget, postgres — все healthy; readiness виджета `llm: true`).
+  Остановка: `docker compose down` (данные БД в volume `medovaya-sloboda_pgdata`).
 
 История коммитов: `fe2933b` (init) → `93bfb63` (manual) → `30b6f68` (feat: landing) →
 `e80db0d` (Frist prototype. Only Web.) → `63ccb6e` (docs: CONTEXT.md) →
@@ -321,6 +327,11 @@ E2E-проверка консультации (после заполнения `
    --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple widget`
    (build-арг уже в `widget/Dockerfile`; дефолт — pypi.org). Хостовый pip
    (`api/.venv`) при этом работает нестабильно — не полагаться.
+8. **Хостовая сеть не видит LLM-сервер** (curl с хоста: HTTP 000/таймаут;
+   из контейнеров виджет-сете — виден). **Обход:** проверки LLM (в т.ч.
+   `GET /models` — «как узнать имя модели» в LOCAL_DEV.md) гонять из
+   контейнера: `docker cp <скрипт> medovaya-sloboda-widget-1:/tmp/ &&
+   docker compose exec -T widget python /tmp/<скрипт>`.
 
 ## 10. Ссылки
 
@@ -338,4 +349,5 @@ E2E-проверка консультации (после заполнения `
 | 27.11.2026 | Этап 2: монорепо `web/`+`api/`; FastAPI `POST /api/v1/orders` + нормализация телефона; SQLAlchemy+Alembic; pytest 9/9; Dockerfile'ы; compose (web+api+pg); k8s (HPA 1–5, ingress); **E2E проверен** (201 через web-прокси, запись в Postgres). Найденные и устранённые дефекты: rewrites в билд (заменил на route handler), CRLF в entrypoint (→ LF + .gitattributes) | `e13c0a1`, `51a2d6c`, `62f5693`, `3bb830b` |
 | 27.11.2026 | Архив контекста #2: состояние зафиксировано (HEAD `3bb830b`, дерево чистое, стек остановлен, данные БД в volume pgdata, пуш ждёт владельца); исправлена строка «История коммитов» | `a61d9c8` |
 | 27.11.2026 | Этап 3: модуль консультации — `widget/` (FastAPI, RAG `knowledge/*.md` + fallback-эмбеддер, OpenAI-совместимый LLM-клиент на httpx, OpenAPI/Swagger, pytest 30/30), виджет-UI в `web/` (`chat-widget.tsx`, `sendChatMessage`, прокси `/widget/*`), compose +k8s (сервис `widget`, `LLM_*` из `.env`, ingress `/widget`). **E2E через docker проверен**: стек поднят, `/health/ready` 503 `{llm:false, docs_indexed:10}`, `POST :3000/widget/api/v1/chat` → 503-баннер (LLM не подключён), регрессия `orders` → 201. Найденные и устранённые дефекты: pypi.org недоступен в сети среды (→ build-арг `PIP_INDEX_URL` в `widget/Dockerfile`, сборка через зеркало), устаревший образ web не имел прокси `/widget` (→ rebuild) | `4b153d1`, `09ce770`, `e6fbad8`, `5fa7d76`, `3918493` |
+| 28.11.2026 | Подключён живой LLM к виджету: заполнен `.env` (модель `Qwen3.8-27B` — единственная, доступная под ключом; список получен через `GET /models` из контейнера виджета), убраны пробелы после `=`; живая E2E: `/health/ready` `200 llm:true`, вопрос о цене липового мёда → `200` с верной ценой (550 ₽) и RAG-источниками (~4 c). В `.gitignore` убрана избыточная строка `widget/.env` (корневой паттерн `.env` уже покрывает любой уровень) | конфиг в `.env` — вне git; доки: `1200a02` + текущий |
 
