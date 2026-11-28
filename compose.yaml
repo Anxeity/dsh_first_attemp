@@ -47,11 +47,30 @@ services:
       LLM_MODEL: ${LLM_MODEL:-llama3.1}
       LLM_API_KEY: ${LLM_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      # MCP (модуль mcp/): создание заказов из чата (tool-calling LLM).
+      MCP_URL: http://mcp:8200/mcp
     extra_hosts:
       # Доступ к LLM-серверу на хосте (Docker Desktop: host-gateway).
       - "host.docker.internal:host-gateway"
     ports:
       - "${WIDGET_PORT:-8100}:8100"
+    depends_on:
+      - mcp
+
+  mcp:
+    # MCP-адаптер (модуль mcp/): инструменты create_order / list_honeys →
+    # REST api/. Отдельный модуль без БД; наружу не публикуется (ингресс) —
+    # обращается только widget. Порт 8200 опубликован для отладки из хоста
+    # (MCP Inspector / смоук-скрипт).
+    build: ./mcp
+    environment:
+      ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      API_BASE_URL: http://api:8000
+    ports:
+      - "${MCP_PORT:-8200}:8200"
+    depends_on:
+      - api
 
   web:
     build: ./web

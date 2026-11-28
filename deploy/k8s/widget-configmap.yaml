@@ -13,3 +13,5 @@ data:
   # при прямом кросс-оригинном доступе перечислите домены.
   CORS_ORIGINS: https://shop.example.com
   RAG_TOP_K: "3"
+  # MCP (модуль mcp/): создание заказов из чата (tool-calling LLM).
+  MCP_URL: http://mcp:8200/mcp
