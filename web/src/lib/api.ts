@@ -88,3 +88,35 @@ export async function sendChatMessage(
   }
   return (await response.json()) as ChatReply;
 }
+
+/* ------------------------------------------------------------------ */
+/* Сорта мёда: GET /api/v1/honeys (таблица honeys в БД, сид 0002).    */
+/* ------------------------------------------------------------------ */
+
+/** Сорт мёда с ценами (схема ответа GET /api/v1/honeys; совпадает с content.ts). */
+export interface Honey {
+  id: string;
+  name: string;
+  origin: string;
+  description: string;
+  price500: number;
+  price1000: number;
+  color: string;
+  badge?: string;
+}
+
+/**
+ * Каталог сортов для формы заказа. При неудаче бросает ApiError —
+ * форма делает fallback на статичный список из content.ts.
+ */
+export async function fetchHoneys(): Promise<Honey[]> {
+  const response = await fetch("/api/v1/honeys", { cache: "no-store" });
+  if (!response.ok) {
+    throw new ApiError(`Не удалось загрузить список сортов (HTTP ${response.status})`);
+  }
+  const data = (await response.json()) as Honey[];
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new ApiError("Список сортов пуст");
+  }
+  return data;
+}

@@ -27,7 +27,11 @@ interface Message {
 }
 
 const GREETING =
-  "Здравствуйте! Я — консультант пасеки «Медовая слобода». Спросите про сорта мёда, цены, доставку или хранение — отвечу по нашим данным. Если не смогу — подскажу, как связаться с пасечником.";
+  "Здравствуйте! Я — консультант пасеки «Медовая слобода». Спросите про сорта мёда, цены, доставку или хранение — отвечу по нашим данным. Заказ можно оформить прямо в чате — нажмите кнопку «Создать заказ». Если не смогу помочь — подскажу, как связаться с пасечником.";
+
+/** Сообщение кнопки «Создать заказ»: консультант уточнит данные и
+ *  создаст заказ через MCP (модуль mcp/ → REST api/). */
+const ORDER_MESSAGE = "Хочу заказать мёд";
 
 const QUICK_QUESTIONS = [
   "Как заказать мёд?",
@@ -211,6 +215,18 @@ export default function ChatWidget() {
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="bg-white px-3 pt-3">
+            <button
+              type="button"
+              onClick={() => void send(ORDER_MESSAGE)}
+              disabled={pending}
+              aria-label="Начать оформление заказа через чат"
+              className="btn-ghost w-full text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Создать заказ
+            </button>
           </div>
 
           <form

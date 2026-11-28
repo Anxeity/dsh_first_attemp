@@ -1,22 +1,47 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { submitOrder, type OrderResponse } from "@/lib/api";
-import { honeys } from "@/lib/content";
+import { useEffect, useState, type FormEvent } from "react";
+import { fetchHoneys, submitOrder, type Honey, type OrderResponse } from "@/lib/api";
+import { honeys as staticHoneys } from "@/lib/content";
 
 type Errors = { name?: string; phone?: string };
 
 const MIXED_OPTION = "Несколько сортов";
 
 export default function OrderForm() {
+  // Сорта загружаются из API (GET /api/v1/honeys — таблица honeys в БД);
+  // при недоступности API — статичный список из content.ts (degrade).
+  const [honeyList, setHoneyList] = useState<Honey[]>(staticHoneys);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [honey, setHoney] = useState(honeys[0].name);
+  const [honey, setHoney] = useState(staticHoneys[0].name);
   const [comment, setComment] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [sending, setSending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [result, setResult] = useState<OrderResponse | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchHoneys()
+      .then((list) => {
+        if (cancelled) return;
+        setHoneyList(list);
+        // Если выбранный сорт не найден в списке из API — берём первый
+        // (нормализуем в том же колбэке, а не в отдельном effect).
+        setHoney((current) =>
+          list.some((h) => h.name === current) || current === MIXED_OPTION
+            ? current
+            : list[0].name,
+        );
+      })
+      .catch(() => {
+        // API недоступен — остаётся статичный список (деградация).
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function validate(): boolean {
     const next: Errors = {};
@@ -58,7 +83,7 @@ export default function OrderForm() {
   function resetForm() {
     setName("");
     setPhone("");
-    setHoney(honeys[0].name);
+    setHoney(honeyList[0].name);
     setComment("");
     setErrors({});
     setServerError(null);
@@ -173,7 +198,7 @@ export default function OrderForm() {
                 value={honey}
                 onChange={(event) => setHoney(event.target.value)}
               >
-                {honeys.map((h) => (
+                {honeyList.map((h) => (
                   <option key={h.id} value={h.name}>
                     {h.name} — от {h.price500} ₽
                   </option>
