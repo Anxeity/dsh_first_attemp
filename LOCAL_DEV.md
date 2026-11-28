@@ -138,9 +138,10 @@ pytest            # 9 тестов: 201/валидация 422/нормализ�
 
 ```bash
 cd widget
-pytest            # 30 тестов: chat 200/422/502/503, RAG (чанкинг, поиск, эмбеддеры),
-                  # health, OpenAPI — LLM/эмбеддинги мокаются (httpx.MockTransport),
-                  # инфраструктура не нужна
+pytest            # 44 теста: chat 200/422/502/503, RAG (чанкинг, поиск, эмбеддеры),
+                  # типовые вопросы (test_faq: RAG top-1 + фрагменты канонических ответов,
+                  # канон — widget_question.md в корне), health, OpenAPI — LLM/эмбеддинги
+                  # мокаются (httpx.MockTransport), инфраструктура не нужна
 ```
 
 ### Команды фронта
@@ -193,7 +194,7 @@ pytest            # 30 тестов: chat 200/422/502/503, RAG (чанкинг, 
 │   │   │                   NgramHashEmbedder (fallback), InMemoryKnowledgeStore
 │   │   ├── health.py     — /health, /health/ready (LLM + docs_indexed)
 │   │   └── config.py     — pydantic-settings (LLM_BASE_URL, LLM_MODEL, …)
-│   ├── knowledge/        — база знаний RAG (honey/faq/delivery/contacts .md)
+│   ├── knowledge/        — база знаний RAG (honey/faq/delivery/orders/contacts .md)
 │   ├── tests/            — pytest (MockTransport LLM/эмбеддингов, без сети)
 │   └── Dockerfile        — python:3.12-slim, non-root, uvicorn
 └── deploy/k8s/           — манифесты Kubernetes (namespace, web, api, HPA,
