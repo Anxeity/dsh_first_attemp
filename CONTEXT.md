@@ -129,6 +129,20 @@
     деградация `ENABLE_TOOL_CALLING=false` не потребовалась
   - Пины: `mcp==1.20.0` + `pydantic==2.11.7` в `mcp/` и `widget/`
     (mcp 1.20.0 использует приватный pydantic-API, удалённый в 2.14)
+- [x] **Адаптация под Qwen4** (07.12.2026): ротация ключа LLM-сервера
+  (старый отклонялся 401), `.env` — `LLM_MODEL=qwen4` (единственная модель
+  в `GET /models`), `LLM_TEMPERATURE=0.7`, `LLM_MAX_TOKENS=1024`
+  (рекомендации Qwen: температура выше дефолта 0.2, запас токенов на
+  случай reasoning); `compose.yaml` — passthrough `LLM_TEMPERATURE`/
+  `LLM_MAX_TOKENS` в сервис widget (ранее эти переменные до контейнера
+  не доходили); `compose.env.example` — шаблон дополнен. Tool-calling
+  у qwen4 **работает** (смоук: tool_call `list_honeys` с аргументами `{}`).
+  E2E docker: readiness `llm: true, docs_indexed: 15`; FAQ «500 г липового»
+  → 550 ₽ (канон); заказ через чат (3 раунда) → `create_order` → запись
+  в `orders` (`5f426276`, телефон нормализован в `+79161234567`);
+  регрессия: лендинг 200, honeys 200, заявка через прокси 201.
+  Ключи (старый и новый) в git не попадали (`git log --all -S`,
+  `git ls-files`, `git check-ignore .env`). pytest widget 53/53.
 - [ ] **Перед реальным запуском:** заменить плейсхолдеры (секция 7).
   `LLM_*` в `.env` уже заполнены (виджет отвечает через LLM — 28.11.2026)
 - Стек в момент записи: **поднят** (`docker compose up -d`: web, api,
@@ -443,4 +457,5 @@ E2E-проверка консультации (после заполнения `
 | 28.11.2026 | Этап 4: обогащение RAG типовыми вопросами (`widget_question.md` — канон, решение владельца): `knowledge/` — новый `orders.md` (заказ + оплата при получении), `delivery.md` по канону (самовывоз/СДЭК/Почта, от 100 ₽, 2 рабочих дня + служба; убраны «390 ₽ / бесплатно от 2000 ₽ / в день заказа»), `honey.md` — «самый привычный — липовый» + разделы цены/выбор сорта. Тесты `test_faq.py` (14, против реального `knowledge/`): RAG top-1 + фрагменты канонических ответов в LLM-контексте; `pytest` 44/44. Фронт: FAQ «Как заказать мёд?», доставка/оплата → канон (FAQ/бенефиты/процесс), чип в виджете; lint+build ✓. **E2E docker**: 7 вопросов через `:3000/widget/api/v1/chat` → 200, ответы совпадают с каноном, readiness `docs_indexed: 14`. Найденные и устранённые дефекты: фрагменты ответов вытеснялись из вырезок 256 символов (→ сокращены первые секции `orders.md`/`delivery.md`), хэш-коллизии fallback-эмбеддера на «почему мёд густеет» (→ каноническая формулировка «мёд густеет, потому что кристаллизуется» в чанке у заголовка) | `77952ea`, `539a67e`, `2fd0e88`, `ca55c3d` |
 | 28.11.2026 | Архив контекста #4: состояние зафиксировано (HEAD `15fd3e2` = `origin/main` — **пуш этапа 4 завершён владельцем**, дерево чистое, стек поднят: web/api/widget/postgres — все Up, readiness виджета `llm: true, docs_indexed: 14`; образы web/widget пересобраны после этапа 4; данные БД в volume `medovaya-sloboda_pgdata`) | текущий коммит |
 | 28.11.2026 | Этап 5 (план `plan/PLAN-MCP-ORDER.md`): `api/` — таблица `honeys` (миграция `0002`: схема + сид 4 сортов из `content.ts`), `HoneyRepository` (+`upsert`), `GET /api/v1/honeys` (порядок price_500 ASC), pytest 13/13. `mcp/` — новый отдельный модуль (решение владельца): FastMCP streamable HTTP :8200/mcp, инструменты `create_order`/`list_honeys` → REST api/ (адаптер без БД); MCP-app — корневое ASGI-приложение (mount не работает: lifespan SDK не запускается); pytest 7/7 (реальный MCP-клиент, ASGITransport). `widget/` — tool-calling (LLM → `McpOrderClient` → MCP; цикл ≤5, `ENABLE_TOOL_CALLING`), pytest 53/53. `web/` — `fetchHoneys()`, select сортов в форме из endpoint (fallback `content.ts`), кнопка «Создать заказ» в виджете; lint+build ✓. compose/k8s — сервис `mcp` (`MCP_PORT`), `MCP_URL` у widget, mcp-манифесты (ингресс без изменений). Пины `mcp==1.20.0` + `pydantic==2.11.7` (приватный pydantic-API mcp 1.20.0 удалён в 2.14). Дефекты, найденные и устранённые: pip-«зависание» (ключ: `--disable-pip-version-check` — version-check идёт на недоступный pypi.org), starlette-бум (mcp тянет starlette 1.x, несовместимый с fastapi 0.116 → `starlette<0.48`/существующие 0.47.3) | 402ed96, 62e97d7, 6d7e33e, 3672926, 2f5d19b, 2ce3d7c |
+| 07.12.2026 | Адаптация виджета под Qwen4: ротация ключа LLM-сервера (старый → 401), `LLM_MODEL=qwen4` (точный id из `GET /models`), `LLM_TEMPERATURE=0.7` + `LLM_MAX_TOKENS=1024` в `.env`; `compose.yaml` — passthrough этих переменных в widget (ранее не прокидывались), `compose.env.example` — шаблон. Tool-calling qwen4 проверен смоуком (tool_call `list_honeys`). E2E docker: readiness `llm:true, docs_indexed:15`, FAQ-цена 550 ₽ верна, заказ через чат (3 раунда) → `orders` (телефон нормализован), лендинг/honeys/заявка-через-прокси — 200/200/201. Секреты в git не попадали (`git log --all -S` по обоим ключам, `git ls-files`, `git check-ignore`) | локально (не закоммичено) |
 

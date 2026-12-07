@@ -47,6 +47,11 @@ services:
       LLM_MODEL: ${LLM_MODEL:-llama3.1}
       LLM_API_KEY: ${LLM_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      # Параметры генерации (адаптация под Qwen4: температура выше дефолта,
+      # запас max_tokens на случай reasoning-режима). Дефолты = значения
+      # Settings виджета (widget/app/config.py).
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-512}
       # MCP (модуль mcp/): создание заказов из чата (tool-calling LLM).
       MCP_URL: http://mcp:8200/mcp
     extra_hosts:
